@@ -10,10 +10,9 @@
     "require": {
         "php": ">=8.3 <8.8",
         "doctrine/dbal": "^3.7.0",
-        "se7enxweb/synergy": "~7.4.28"
+        "se7enxweb/synergy": "~7.4.29"
     },
     "require-dev": {
-        "monolog/monolog": "^3.0",
         "phpstan/phpstan": "^2.0",
         "phpstan/phpstan-phpunit": "^2.0",
         "phpstan/phpstan-symfony": "^2.0",
