@@ -1,27 +1,24 @@
 {
-    "name": "ibexa/doctrine-schema",
+    "name": "se7enxweb/doctrine-schema",
     "description": "Abstraction layer, on top of Doctrine, for cross-DBMS schema import",
     "type": "ibexa-bundle",
     "license": "(GPL-2.0-only or proprietary)",
     "replace": {
-        "ezsystems/doctrine-dbal-schema": "*"
+        "ezsystems/doctrine-dbal-schema": "*",
+        "ibexa/doctrine-schema": "self.version"
     },
     "require": {
-        "php": " >=8.3",
+        "php": ">=8.3 <8.8",
         "doctrine/dbal": "^3.7.0",
-        "symfony/config": "^7.4",
-        "symfony/console": "^7.4",
-        "symfony/dependency-injection": "^7.4",
-        "symfony/http-kernel": "^7.4",
-        "symfony/yaml": "^7.4"
+        "se7enxweb/synergy": "~7.4.28"
     },
     "require-dev": {
-        "ibexa/code-style": "~2.3.1",
-        "ibexa/rector": "~5.0.x-dev",
         "phpstan/phpstan": "^2.0",
         "phpstan/phpstan-phpunit": "^2.0",
         "phpstan/phpstan-symfony": "^2.0",
-        "phpunit/phpunit": "^9.6"
+        "phpunit/phpunit": "^9.6",
+        "se7enxweb/code-style": "^2.3.1.1",
+        "se7enxweb/rector": "^5.0.11.1"
     },
     "autoload": {
         "psr-4": {
