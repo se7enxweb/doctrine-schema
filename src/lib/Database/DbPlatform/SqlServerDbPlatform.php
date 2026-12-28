@@ -75,7 +75,7 @@ final class SqlServerDbPlatform extends SQLServerPlatform implements DbPlatformI
         foreach ($columns as $key => $column) {
             if (
                 isset($indexedColumns[$this->normalizeName($column['name'])])
-                && $column['type'] instanceof TextType
+                && $this->getColumnTypeOrNull($column) instanceof TextType
                 && !isset($column['columnDefinition'])
             ) {
                 $columns[$key]['columnDefinition'] = self::INDEXED_TEXT_TYPE
