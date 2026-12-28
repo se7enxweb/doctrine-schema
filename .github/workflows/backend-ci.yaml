@@ -82,6 +82,51 @@ jobs:
             - name: Run test suite on SQLite
               run: composer run-script --timeout=600 test
 
+    exponential-tests:
+        name: One SQLite file with Exponential
+        runs-on: "ubuntu-26.04"
+        timeout-minutes: 10
+
+        strategy:
+            fail-fast: false
+            matrix:
+                exponential:
+                    # the oldest supported release, without a writer queue of its own, and the current state
+                    - 'v6.0.14'
+                    - 'main'
+
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: actions/checkout@v7
+              with:
+                  repository: se7enxweb/exponential
+                  ref: ${{ matrix.exponential }}
+                  path: exponential
+
+            - name: Setup PHP
+              uses: shivammathur/setup-php@v2
+              with:
+                  php-version: '8.3'
+                  coverage: none
+                  extensions: pdo_sqlite, sqlite3, gd
+                  ini-values: memory_limit=-1
+                  tools: composer:v2
+
+            - name: Composer update (default security blocking)
+              run: |
+                  export COMPOSER_ROOT_VERSION="$(jq -r '.extra["branch-alias"]["dev-main"] // empty' composer.json)"
+                  if php -r 'exit(PHP_VERSION_ID < 80002 ? 0 : 1);'; then composer require --no-update --no-interaction "se7enxweb/flysystem:^2.5.1"; fi
+                  if php -r 'exit(PHP_VERSION_ID < 80200 ? 0 : 1);'; then composer require --no-update --no-interaction "se7enxweb/jwt:4.3.1"; fi
+                  if php -r 'exit(PHP_VERSION_ID < 80100 ? 0 : 1);'; then composer require --no-update --no-interaction "se7enxweb/graphql-php:^14.11.12"; fi
+                  if php -r 'exit(PHP_VERSION_ID < 80100 ? 0 : 1);'; then composer require --no-update --no-interaction "se7enxweb/twig:~3.11.7 || ~3.19.4"; fi
+                  composer update --no-progress --no-interaction
+
+            - name: Run the tests with Exponential
+              run: vendor/bin/phpunit -c phpunit.xml --group exponential --fail-on-skipped
+              env:
+                  EXPONENTIAL_ROOT: ${{ github.workspace }}/exponential
+
     mysql-tests:
         name: Tests on MySQL
         services:
