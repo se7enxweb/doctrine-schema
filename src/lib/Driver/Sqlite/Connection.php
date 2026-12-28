@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Ibexa\DoctrineSchema\Driver\Sqlite;
 
 use Closure;
+use Doctrine\DBAL\Driver\API\SQLite\ExceptionConverter;
 use Doctrine\DBAL\Driver\Connection as DriverConnection;
 use Doctrine\DBAL\Driver\Exception as DriverException;
 use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
@@ -36,6 +37,8 @@ use const PHP_VERSION_ID;
  *
  * The BEGIN IMMEDIATE is sent with the first statement of the transaction, whether that reads or writes. Until then the
  * transaction does not hold up anybody. It must not wait for the first write: what was read before could be out of date.
+ * Savepoints alone do not count: they are sent together with the BEGIN IMMEDIATE. So Doctrine's beginTransaction() never
+ * fails, not even a nested one, which Doctrine would go on counting.
  *
  * BEGIN, COMMIT and ROLLBACK are sent as SQL because PDO before PHP 8.4 only knows the transactions it began itself.
  * Doctrine calls beginTransaction() for the outermost level only; the levels within are savepoints, which pass through.
@@ -76,6 +79,9 @@ final class Connection extends AbstractConnectionMiddleware
 
     /** Whether that transaction has not had a statement yet, so that SQLite does not know of it. */
     private bool $pending = false;
+
+    /** @var string[] the savepoints of that transaction, not sent yet either */
+    private array $savepoints = [];
 
     /** The savepoint that opened a transaction outside beginTransaction(), empty for a BEGIN sent as SQL. */
     private ?string $openedBySql = null;
@@ -156,11 +162,29 @@ final class Connection extends AbstractConnectionMiddleware
         $this->aborted = null;
         $this->active = true;
         $this->pending = true;
+        $this->savepoints = [];
 
         return true;
     }
 
+    /**
+     * Doctrine 3 passes an exception of the commit on as it is; for a save, it should be the same kind as in a statement.
+     *
+     * @throws DriverException
+     */
     public function commit(): bool
+    {
+        try {
+            return $this->doCommit();
+        } catch (DriverException $e) {
+            throw (new ExceptionConverter())->convert($e, null);
+        }
+    }
+
+    /**
+     * @throws DriverException
+     */
+    private function doCommit(): bool
     {
         if ($this->aborted !== null) {
             // Doctrine counts the transaction as over from here on, however the commit ends
@@ -243,7 +267,7 @@ final class Connection extends AbstractConnectionMiddleware
      *
      * @param string $kind one of the constants of {@see StatementKind}
      * @param Closure(): T $execute
-     * @param T|null $nothing the answer when the statement has nothing to do any more, null when there is none
+     * @param T|null $nothing the answer when the statement has nothing to do, null when there is none
      *
      * @return T
      *
@@ -270,6 +294,10 @@ final class Connection extends AbstractConnectionMiddleware
         }
 
         if ($this->pending) {
+            if ($nothing !== null && $this->holdBack($kind, $sql)) {
+                return $nothing;
+            }
+
             $this->startPending();
         }
 
@@ -321,6 +349,33 @@ final class Connection extends AbstractConnectionMiddleware
     }
 
     /**
+     * Keeps a savepoint of a transaction that has not started, or ends one that was kept.
+     */
+    private function holdBack(
+        string $kind,
+        string $sql
+    ): bool {
+        if ($kind === StatementKind::SAVEPOINT) {
+            $this->savepoints[] = $sql;
+
+            return true;
+        }
+
+        if ($kind === StatementKind::RELEASE || $kind === StatementKind::ROLLBACK_TO) {
+            for ($i = count($this->savepoints) - 1; $i >= 0; --$i) {
+                if (self::savepointName($this->savepoints[$i]) === self::savepointName($sql)) {
+                    // a savepoint stays after a ROLLBACK TO
+                    $this->savepoints = array_slice($this->savepoints, 0, $kind === StatementKind::RELEASE ? $i : $i + 1);
+
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @throws DriverException
      */
     private function startPending(): void
@@ -328,6 +383,9 @@ final class Connection extends AbstractConnectionMiddleware
         $this->pending = false;
         try {
             $this->start();
+            foreach ($this->savepoints as $savepoint) {
+                parent::exec($savepoint);
+            }
         } catch (DriverException $e) {
             // For Doctrine the transaction is open: what follows must not be written piece by piece
             $this->active = false;

@@ -19,10 +19,10 @@ use Doctrine\DBAL\Driver\PDO\SQLite\Driver as PdoSqliteDriver;
 use Ibexa\Bundle\DoctrineSchema\Doctrine\SqliteConnectionFactory;
 use Ibexa\Bundle\DoctrineSchema\DoctrineSchemaBundle;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
-use Ibexa\DoctrineSchema\Driver\Sqlite\DbalConnection;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use Ibexa\Tests\DoctrineSchema\Driver\Sqlite\TemporaryDirectoryTrait;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -98,7 +98,7 @@ final class SqliteConnectionFactoryTest extends TestCase
         $config = new Configuration();
         $connection = $this->createConnection(['url' => 'sqlite:///' . $path], $config, ['enum' => 'string']);
 
-        self::assertInstanceOf(DbalConnection::class, $connection);
+        self::assertSame(Connection::class, $connection::class);
         self::assertInstanceOf(Driver::class, $connection->getDriver());
         self::assertSame($config, $connection->getConfiguration());
         self::assertSame('string', $connection->getDatabasePlatform()->getDoctrineTypeMapping('enum'));
@@ -115,9 +115,26 @@ final class SqliteConnectionFactoryTest extends TestCase
         $config->setMiddlewares([new EnableForeignKeys()]);
         $connection = $this->createConnection(['driver' => 'pdo_sqlite', 'path' => $path], $config);
 
-        self::assertInstanceOf(DbalConnection::class, $connection);
+        self::assertSame(Connection::class, $connection::class);
         self::assertInstanceOf(AbstractDriverMiddleware::class, $connection->getDriver());
         self::assertSame(1, (int)$connection->fetchOne('PRAGMA foreign_keys'));
+        self::assertTrue($this->isWriterQueued($connection, $path));
+    }
+
+    /**
+     * Symfony declares a lazy service with Doctrine's class; PHP refuses an object of a class below it.
+     */
+    public function testTheConnectionCanBeALazyService(): void
+    {
+        if (\PHP_VERSION_ID < 80400) {
+            self::markTestSkipped('PHP has lazy objects since 8.4.');
+        }
+
+        $path = $this->createTemporaryDirectory() . '/data.db';
+        $connection = (new ReflectionClass(Connection::class))->newLazyProxy(
+            fn (): Connection => $this->createConnection(['driver' => 'pdo_sqlite', 'path' => $path])
+        );
+
         self::assertTrue($this->isWriterQueued($connection, $path));
     }
 
@@ -141,7 +158,7 @@ final class SqliteConnectionFactoryTest extends TestCase
     {
         $connection = $this->bootKernel([]);
 
-        self::assertInstanceOf(DbalConnection::class, $connection);
+        self::assertSame(Connection::class, $connection::class);
         self::assertTrue($this->isWriterQueued($connection, (string)($connection->getParams()['path'] ?? '')));
         self::assertSame(0, (int)$connection->fetchOne('PRAGMA foreign_keys'));
     }
