@@ -30,8 +30,11 @@ final class CollectionDefinitionsTest extends TestCase
             $fields = $this->definitions->getDefaults($collection);
             $indexes = $this->definitions->getIndexes($collection);
 
-            self::assertArrayHasKey('PRIMARY', $indexes, $collection);
-            self::assertTrue($indexes['PRIMARY'][1], $collection);
+            if ($collection !== 'ezurl_object_link') {
+                // Links of a field to addresses have no key of their own
+                self::assertArrayHasKey('PRIMARY', $indexes, $collection);
+                self::assertTrue($indexes['PRIMARY'][1], $collection);
+            }
             foreach ($indexes as $name => [$indexFields]) {
                 foreach ($indexFields as $field) {
                     self::assertArrayHasKey($field, $fields, $collection . '.' . $name);
@@ -70,7 +73,8 @@ final class CollectionDefinitionsTest extends TestCase
 
         self::assertSame(3, $row['id']);
         self::assertSame('2024', $row['name']);
-        self::assertSame('', $row['identifier']);
+        self::assertNull($row['identifier']);
+        self::assertSame('ezcontentnavigationpart', $row['navigation_part_identifier']);
         self::assertArrayNotHasKey('unknown', $row);
     }
 
@@ -78,7 +82,15 @@ final class CollectionDefinitionsTest extends TestCase
     {
         self::assertSame(['2024', 2024], $this->definitions->getEquivalentValues('ezcontentobject', 'name', '2024'));
         self::assertSame(['007'], $this->definitions->getEquivalentValues('ezcontentobject', 'name', '007'));
-        self::assertSame(['', null], $this->definitions->getEquivalentValues('ezsection', 'identifier', ''));
+        self::assertSame([''], $this->definitions->getEquivalentValues('ezsection', 'identifier', ''));
+        self::assertSame(
+            ['ezcontentnavigationpart', null],
+            $this->definitions->getEquivalentValues(
+                'ezsection',
+                'navigation_part_identifier',
+                'ezcontentnavigationpart'
+            )
+        );
         self::assertSame([5], $this->definitions->getEquivalentValues('ezcontentobject', 'section_id', '5'));
         self::assertSame([0, null], $this->definitions->getEquivalentValues('ezcontentobject', 'is_hidden', 0));
     }

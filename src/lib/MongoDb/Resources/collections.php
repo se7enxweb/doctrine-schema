@@ -730,7 +730,6 @@ return [
             'ezurl_ol_coa_id' => [['contentobject_attribute_id'], false],
             'ezurl_ol_coa_version' => [['contentobject_attribute_version'], false],
             'ezurl_ol_url_id' => [['url_id'], false],
-            'PRIMARY' => [[''], true],
             'ibexa_url_ol_coa_id_cav' => [['contentobject_attribute_id', 'contentobject_attribute_version'], false],
         ],
     ],

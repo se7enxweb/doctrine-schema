@@ -67,12 +67,12 @@ final class CollectionDefinitions
      */
     public function getDefaults(string $collection): array
     {
-        return array_map(
-            static function (array $field) {
-                return $field[1];
-            },
-            $this->get($collection)['fields']
-        );
+        $defaults = [];
+        foreach ($this->get($collection)['fields'] as $field => $definition) {
+            $defaults[$field] = $definition[1];
+        }
+
+        return $defaults;
     }
 
     /**
