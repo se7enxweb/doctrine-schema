@@ -19,7 +19,7 @@ final class SqlServerStatement implements Statement
     /** SQL Server takes 2,100 parameters, and the extension needs some of its own. */
     private const int MAX_PARAMETERS = 2000;
 
-    /** @var array<int|string, array{mixed, \Doctrine\DBAL\ParameterType}> */
+    /** @var array<int|string, array{mixed, ParameterType}> */
     private array $values = [];
 
     public function __construct(
@@ -116,8 +116,8 @@ final class SqlServerStatement implements Statement
             ParameterType::LARGE_OBJECT, ParameterType::BINARY => [
                 $value,
                 SQLSRV_PARAM_IN,
-                SQLSRV_PHPTYPE_STRING(SQLSRV_ENC_BINARY),
-                SQLSRV_SQLTYPE_VARBINARY('max'),
+                sqlsrv_phptype_string(SQLSRV_ENC_BINARY),
+                sqlsrv_sqltype_varbinary('max'),
             ],
             default => $value,
         };

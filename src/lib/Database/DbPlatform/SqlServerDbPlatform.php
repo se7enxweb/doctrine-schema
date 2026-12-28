@@ -12,6 +12,7 @@ use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Platforms\SQLServerPlatform;
 use Doctrine\DBAL\Schema\ForeignKeyConstraint;
 use Doctrine\DBAL\Schema\Identifier;
+use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Types\TextType;
 use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerMiddleware;
 
@@ -67,7 +68,7 @@ final class SqlServerDbPlatform extends SQLServerPlatform implements DbPlatformI
         array $options = []
     ): array {
         $indexedColumns = array_fill_keys(array_map($this->normalizeName(...), $options['primary'] ?? []), true);
-        /** @var \Doctrine\DBAL\Schema\Index $index */
+        /** @var Index $index */
         foreach ($options['indexes'] ?? [] as $index) {
             $indexedColumns += array_fill_keys(array_map($this->normalizeName(...), $index->getColumns()), true);
         }

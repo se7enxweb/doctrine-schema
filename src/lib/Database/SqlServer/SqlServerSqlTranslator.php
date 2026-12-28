@@ -135,6 +135,8 @@ final class SqlServerSqlTranslator
      * Reads INSERT INTO table (columns) and one row of values behind it. Quotes reserved column names on the way.
      *
      * @param list<array{string, string|SqlServerParameter}> $parts
+     *
+     * @param-out list<array{string, string|SqlServerParameter}> $parts
      */
     private function readInsert(array &$parts): ?SqlServerInsert
     {
@@ -170,11 +172,10 @@ final class SqlServerSqlTranslator
                 ++$position;
                 break;
             } elseif ($type === 'word') {
-                if (isset($this->reservedWords[strtoupper($text)])) {
-                    $parts[$position][1] = '[' . $text . ']';
-                }
+                $quotedColumn = isset($this->reservedWords[strtoupper($text)]) ? '[' . $text . ']' : $text;
+                $parts[$position] = [$type, $quotedColumn];
                 $columns[] = strtolower($text);
-                $quotedColumns[] = $parts[$position][1];
+                $quotedColumns[] = $quotedColumn;
             } elseif ($type === 'quoted') {
                 $columns[] = strtolower(substr($text, 1, -1));
                 $quotedColumns[] = $text;
@@ -185,7 +186,6 @@ final class SqlServerSqlTranslator
             return null;
         }
 
-        /** @var list<string> $quotedColumns */
         return new SqlServerInsert($table, $columns, $quotedColumns, $this->readValues($parts, $position, count($columns)));
     }
 

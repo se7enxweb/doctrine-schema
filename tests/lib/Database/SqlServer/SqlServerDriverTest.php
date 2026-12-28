@@ -20,14 +20,14 @@ use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\SqlServerCapabilities;
 use Ibexa\DoctrineSchema\Database\DbPlatform\SqlServerDbPlatform;
 use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerDriver;
 use Ibexa\DoctrineSchema\Importer\SchemaImporter;
-use PHPUnit\Framework\Attributes\CoversNamespace;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Needs a server: SQLSERVER_DATABASE_URL=sqlsrv://user:password@host:1433/database.
  */
-#[CoversNamespace('Ibexa\DoctrineSchema\Database\SqlServer')]
+#[CoversClass(SqlServerDriver::class)]
 #[RequiresPhpExtension('sqlsrv')]
 final class SqlServerDriverTest extends TestCase
 {

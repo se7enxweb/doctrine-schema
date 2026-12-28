@@ -92,7 +92,7 @@ final class SqlServerConnection implements Connection
 
             $names = array_map(
                 static fn (array $field): string => (string)$field['Name'],
-                sqlsrv_field_metadata($statement) ?: []
+                array_values(sqlsrv_field_metadata($statement) ?: [])
             );
             $rows = $names === [] ? [] : $this->readRows($statement);
             // an error in a later statement of the batch only shows when it is asked for
@@ -187,7 +187,7 @@ final class SqlServerConnection implements Connection
                     $row[$index] = (int)$value;
                 }
             }
-            $rows[] = $row;
+            $rows[] = array_values($row);
         }
 
         if ($row === false) {
