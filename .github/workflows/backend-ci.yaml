@@ -154,7 +154,7 @@ jobs:
                 run: echo "::add-matcher::${{ runner.tool_cache }}/phpunit.json"
 
             -   name: The Oracle extension is there
-                run: php -r 'exit(extension_loaded("oci8") ? 0 : 1);'
+                run: php --ri oci8
 
             -   name: Run test suite vs Oracle
                 run: composer run-script test
