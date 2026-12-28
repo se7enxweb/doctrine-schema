@@ -81,7 +81,8 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
         string $name,
         array $column
     ): string {
-        if (isset($column['type']) && $this->isText($column['type'])) {
+        $type = $this->getColumnTypeOrNull($column);
+        if ($type !== null && $this->isText($type)) {
             unset($column['notnull']);
             if (($column['default'] ?? null) === '') {
                 unset($column['default']);
@@ -112,7 +113,7 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
         array $columns,
         array $options = []
     ): array {
-        /** @var array<\Doctrine\DBAL\Schema\Index> $indexes */
+        /** @var array<Index> $indexes */
         $indexes = $options['indexes'] ?? [];
         $primaryKey = $this->normalizeNames($options['primary'] ?? []);
         $options['indexes'] = $this->removeRepeatedIndexes($indexes, $primaryKey);
@@ -125,7 +126,7 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
         foreach ($columns as $key => $column) {
             if (
                 isset($indexedColumns[$this->normalizeName($column['name'])])
-                && ($column['type'] instanceof TextType)
+                && $this->getColumnTypeOrNull($column) instanceof TextType
                 && !isset($column['columnDefinition'])
             ) {
                 $columns[$key]['columnDefinition'] = self::INDEXED_TEXT_TYPE;
@@ -138,10 +139,10 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
     /**
      * Oracle refuses a second index on the same columns (ORA-01408).
      *
-     * @param array<\Doctrine\DBAL\Schema\Index> $indexes
+     * @param array<Index> $indexes
      * @param list<string> $primaryKey
      *
-     * @return list<\Doctrine\DBAL\Schema\Index>
+     * @return list<Index>
      */
     private function removeRepeatedIndexes(
         array $indexes,
@@ -191,6 +192,6 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
      */
     private function getColumnTypeSql(array $column): string
     {
-        return $column['type']->getSQLDeclaration($column, $this);
+        return $this->getColumnType($column)->getSQLDeclaration($column, $this);
     }
 }

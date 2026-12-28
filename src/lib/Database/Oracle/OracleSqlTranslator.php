@@ -17,8 +17,9 @@ use Ibexa\DoctrineSchema\Database\Sql\SqlTokenizer;
  * - Names are stored in capitals: "size" and size are both SIZE.
  * - Words Oracle reserves are quoted when they stand for a column (size, level, mode ...).
  * - Parameters get names of their own, since names like :user and :group are reserved.
- * - An empty text is NULL: a comparison with it becomes IS NULL or IS NOT NULL.
+ * - An empty text is NULL, so comparisons say what is meant for it, see OracleSqlCondition.
  * - A list has 1,000 values at most, a table alias has no AS, a SELECT without a table reads DUAL.
+ * - An INSERT with several rows is one statement per row, as Oracle before 23ai takes one row only.
  *
  * Blocks of PL/SQL pass unchanged.
  *
@@ -51,14 +52,18 @@ final class OracleSqlTranslator
 
     private const array DATA_STATEMENTS = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'WITH'];
 
-    private const int MAX_LIST_LENGTH = 1000;
-
     private const int CACHE_SIZE = 500;
 
     /** @var array<string, OracleSql> */
     private array $cache = [];
 
     private readonly SqlTokenizer $tokenizer;
+
+    private readonly OracleSqlOperandReader $operands;
+
+    private readonly OracleSqlConditionReader $conditions;
+
+    private readonly OracleLongTextTranslator $longTextTranslator;
 
     /** @var array<string, true> */
     private readonly array $reservedNames;
@@ -73,13 +78,22 @@ final class OracleSqlTranslator
         private readonly array $renamedColumns = OracleCapabilities::EXPONENTIAL_COLUMN_NAMES
     ) {
         $this->tokenizer = new SqlTokenizer();
+        $this->operands = new OracleSqlOperandReader();
+        $this->conditions = new OracleSqlConditionReader($this->operands);
+        $this->longTextTranslator = new OracleLongTextTranslator();
         $this->reservedNames = array_fill_keys(self::RESERVED_NAMES, true);
         $this->reservedWords = array_fill_keys(self::RESERVED_WORDS, true);
     }
 
-    public function translate(string $sql): OracleSql
-    {
-        if (isset($this->cache[$sql])) {
+    /**
+     * @param array<string, array<string, true>> $longTexts columns that are a CLOB, per table. Needed only for a
+     *                                                      statement Oracle refused because of one, and kept for it.
+     */
+    public function translate(
+        string $sql,
+        array $longTexts = []
+    ): OracleSql {
+        if ($longTexts === [] && isset($this->cache[$sql])) {
             return $this->cache[$sql];
         }
 
@@ -87,16 +101,21 @@ final class OracleSqlTranslator
             array_shift($this->cache);
         }
 
-        return $this->cache[$sql] = $this->doTranslate($sql);
+        return $this->cache[$sql] = $this->doTranslate($sql, $longTexts);
     }
 
-    private function doTranslate(string $sql): OracleSql
-    {
+    /**
+     * @param array<string, array<string, true>> $longTexts
+     */
+    private function doTranslate(
+        string $sql,
+        array $longTexts
+    ): OracleSql {
         if (preg_match('/^\s*(?:BEGIN|DECLARE)\b/i', $sql) === 1) {
-            return new OracleSql([$sql]);
+            return new OracleSql(new OracleSqlFragment([$sql]));
         }
 
-        $tokens = $this->tokenizer->tokenize(rtrim($sql, "; \t\r\n"));
+        $tokens = $this->numberParameters($this->tokenizer->tokenize(rtrim($sql, "; \t\r\n")));
         $first = '';
         foreach ($tokens as [$type, $text]) {
             if ($type === 'word') {
@@ -107,19 +126,120 @@ final class OracleSqlTranslator
 
         $isData = in_array($first, self::DATA_STATEMENTS, true);
         [$tokens, $columnNames] = $this->translateNames($tokens, $isData);
-
-        $insertTable = null;
-        if ($isData) {
-            $insertTable = $first === 'INSERT' ? $this->findInsertTable($tokens) : null;
-            $tokens = $this->splitLongLists($this->translateBitOperators($tokens));
+        if (!$isData) {
+            return new OracleSql($this->conditions->createFragment($tokens), $columnNames);
         }
 
-        return new OracleSql(
-            $this->createParts($tokens, $isData),
-            $columnNames,
-            $insertTable,
-            $isData && preg_match('/\b(?:USER|ALL)_[A-Z]+(?:_[A-Z]+)*\b/', $sql) === 1,
-        );
+        $tokens = $this->translateBitOperators($tokens);
+        $longColumns = $this->findLongColumns($tokens, $longTexts);
+        if ($longColumns !== []) {
+            $tokens = $this->longTextTranslator->translate($tokens, $longColumns);
+        }
+
+        $insertTable = $first === 'INSERT' ? $this->findInsertTable($tokens) : null;
+        $readsDictionary = preg_match('/\b(?:USER|ALL)_[A-Z]+(?:_[A-Z]+)*\b/', $sql) === 1;
+        $statements = [];
+        foreach ($insertTable === null ? [$tokens] : $this->splitRows($tokens) as $statement) {
+            $statements[] = new OracleSql(
+                $this->conditions->read($statement, $longColumns),
+                $columnNames,
+                $insertTable,
+                $readsDictionary,
+            );
+        }
+
+        $sqlOfFirstRow = array_shift($statements);
+
+        return $statements === [] ? $sqlOfFirstRow : $sqlOfFirstRow->withFurtherRows($statements);
+    }
+
+    /**
+     * Gives each ? its number, so that it can be moved and repeated.
+     *
+     * @param list<array{string, string}> $tokens
+     *
+     * @return list<array{string, string}>
+     */
+    private function numberParameters(array $tokens): array
+    {
+        $number = 0;
+        foreach ($tokens as $i => [$type]) {
+            if ($type === 'positional') {
+                $tokens[$i] = ['positional', (string)++$number];
+            }
+        }
+
+        return $tokens;
+    }
+
+    /**
+     * Columns of the tables in this statement that are a CLOB.
+     *
+     * @param list<array{string, string}> $tokens
+     * @param array<string, array<string, true>> $longTexts
+     *
+     * @return array<string, true>
+     */
+    private function findLongColumns(
+        array $tokens,
+        array $longTexts
+    ): array {
+        $columns = [];
+        if ($longTexts !== []) {
+            foreach ($tokens as [$type, $text]) {
+                if ($type === 'word' || $type === 'name') {
+                    $columns += $longTexts[strtoupper(trim($text, '"'))] ?? [];
+                }
+            }
+        }
+
+        return $columns;
+    }
+
+    /**
+     * INSERT INTO t (a) VALUES (1), (2) becomes one INSERT per row.
+     *
+     * @param list<array{string, string}> $tokens
+     *
+     * @return non-empty-list<list<array{string, string}>>
+     */
+    private function splitRows(array $tokens): array
+    {
+        $position = 0;
+        $depth = 0;
+        foreach ($tokens as $i => [$type, $text]) {
+            if ($type === 'operator') {
+                $depth += ($text === '(' ? 1 : 0) - ($text === ')' ? 1 : 0);
+            } elseif ($type === 'word' && $depth === 0 && strtoupper($text) === 'VALUES') {
+                $position = $i + 1;
+                break;
+            }
+        }
+
+        if ($position === 0) {
+            return [$tokens];
+        }
+
+        $start = array_slice($tokens, 0, $position);
+        $rows = [];
+        $count = count($tokens);
+        while ($position < $count) {
+            if ($tokens[$position][0] === 'space' || ($rows !== [] && $tokens[$position] === ['operator', ','])) {
+                ++$position;
+                continue;
+            }
+
+            $end = $tokens[$position] === ['operator', '('] ? $this->operands->findClosing($tokens, $position) : null;
+            if ($end === null) {
+                // something else stands behind the rows
+                return [$tokens];
+            }
+
+            $rows[] = [...$start, ['space', ' '], ...array_slice($tokens, $position, $end - $position + 1)];
+            $position = $end + 1;
+        }
+
+        return $rows === [] ? [$tokens] : $rows;
     }
 
     /**
@@ -323,7 +443,7 @@ final class OracleSqlTranslator
                 }
 
                 $right = $this->readBitOperand($tokens, $i + 1);
-                $start = $this->findOperandStart($result);
+                $start = $this->operands->findStart($result);
                 if ($right === null || $start === null) {
                     // nothing known: Oracle names the place in its message
                     $result[] = $tokens[$i];
@@ -367,16 +487,11 @@ final class OracleSqlTranslator
         array $tokens,
         int $position
     ): ?array {
-        $count = count($tokens);
-        while ($position < $count && $tokens[$position][0] === 'space') {
+        while (($tokens[$position][0] ?? null) === 'space') {
             ++$position;
         }
 
-        if ($position >= $count) {
-            return null;
-        }
-
-        if ($tokens[$position] === ['operator', '~']) {
+        if (($tokens[$position] ?? null) === ['operator', '~']) {
             $operand = $this->readBitOperand($tokens, $position + 1);
 
             return $operand === null ? null : [
@@ -389,292 +504,11 @@ final class OracleSqlTranslator
             ];
         }
 
-        $start = $position;
-        if (in_array($tokens[$position][0], ['word', 'name'], true)) {
-            while (
-                isset($tokens[$position + 2])
-                && $tokens[$position + 1] === ['operator', '.']
-                && in_array($tokens[$position + 2][0], ['word', 'name'], true)
-            ) {
-                $position += 2;
-            }
-            if (($tokens[$position + 1] ?? null) !== ['operator', '(']) {
-                return [array_slice($tokens, $start, $position - $start + 1), $position];
-            }
-            ++$position;
-        } elseif (in_array($tokens[$position][0], ['number', 'named', 'positional'], true)) {
-            return [[$tokens[$position]], $position];
-        }
+        $range = $this->operands->read($tokens, $position);
 
-        if ($tokens[$position] !== ['operator', '(']) {
-            return null;
-        }
-
-        for ($depth = 0; $position < $count; ++$position) {
-            if ($tokens[$position] === ['operator', '(']) {
-                ++$depth;
-            } elseif ($tokens[$position] === ['operator', ')'] && --$depth === 0) {
-                return [
-                    $this->translateBitOperators(array_slice($tokens, $start, $position - $start + 1)),
-                    $position,
-                ];
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @param list<array{string, string}> $tokens
-     */
-    private function findOperandStart(array $tokens): ?int
-    {
-        $position = count($tokens) - 1;
-        while ($position >= 0 && $tokens[$position][0] === 'space') {
-            --$position;
-        }
-
-        if ($position < 0) {
-            return null;
-        }
-
-        if ($tokens[$position] === ['operator', ')']) {
-            for ($depth = 0; $position >= 0; --$position) {
-                if ($tokens[$position] === ['operator', ')']) {
-                    ++$depth;
-                } elseif ($tokens[$position] === ['operator', '('] && --$depth === 0) {
-                    break;
-                }
-            }
-            $isFunction = $position > 0
-                && $tokens[$position - 1][0] === 'word'
-                && !in_array(
-                    strtoupper($tokens[$position - 1][1]),
-                    ['AND', 'OR', 'NOT', 'ON', 'WHERE', 'WHEN', 'THEN', 'ELSE', 'SELECT', 'SET', 'BY', 'HAVING'],
-                    true
-                );
-
-            return $position < 0 ? null : $position - ($isFunction ? 1 : 0);
-        }
-
-        if (!in_array($tokens[$position][0], ['word', 'name', 'number', 'named', 'positional'], true)) {
-            return null;
-        }
-
-        while ($position >= 2 && $tokens[$position - 1] === ['operator', '.']) {
-            $position -= 2;
-        }
-
-        return $position;
-    }
-
-    /**
-     * Oracle before 23ai takes 1,000 values in a list: x IN (1, ..., 1001) becomes (x IN (1, ...) OR x IN (1001)).
-     *
-     * @param list<array{string, string}> $tokens
-     *
-     * @return list<array{string, string}>
-     */
-    private function splitLongLists(array $tokens): array
-    {
-        $result = [];
-        $count = count($tokens);
-        for ($i = 0; $i < $count; ++$i) {
-            $result[] = $tokens[$i];
-            if ($tokens[$i][0] !== 'word' || strtoupper($tokens[$i][1]) !== 'IN') {
-                continue;
-            }
-
-            $list = $this->readList($tokens, $i + 1);
-            if ($list === null || count($list[0]) <= self::MAX_LIST_LENGTH) {
-                continue;
-            }
-
-            [$values, $end] = $list;
-            $operand = $this->popOperand($result);
-            if ($operand === null) {
-                continue;
-            }
-
-            [$column, $operator, $isNegated] = $operand;
-            $result[] = ['operator', '('];
-            foreach (array_chunk($values, self::MAX_LIST_LENGTH) as $number => $chunk) {
-                if ($number > 0) {
-                    array_push($result, ['space', ' '], ['word', $isNegated ? 'AND' : 'OR'], ['space', ' ']);
-                }
-                array_push($result, ...$column, ...$operator, ...[['space', ' '], ['operator', '(']]);
-                foreach ($chunk as $position => $value) {
-                    if ($position > 0) {
-                        $result[] = ['operator', ','];
-                    }
-                    $result[] = $value;
-                }
-                $result[] = ['operator', ')'];
-            }
-            $result[] = ['operator', ')'];
-            $i = $end;
-        }
-
-        return $result;
-    }
-
-    /**
-     * Reads a list of plain values. Null when there is anything else in the parentheses.
-     *
-     * @param list<array{string, string}> $tokens
-     *
-     * @return array{list<array{string, string}>, int}|null values and position of the closing parenthesis
-     */
-    private function readList(
-        array $tokens,
-        int $position
-    ): ?array {
-        $values = [];
-        $isOpen = false;
-        for ($count = count($tokens); $position < $count; ++$position) {
-            [$type, $text] = $tokens[$position];
-            if ($type === 'space' || ($isOpen && $text === ',')) {
-                continue;
-            }
-
-            if (!$isOpen) {
-                if ($text !== '(') {
-                    return null;
-                }
-                $isOpen = true;
-            } elseif ($text === ')' && $type === 'operator') {
-                return [$values, $position];
-            } elseif (in_array($type, ['named', 'positional', 'number', 'text'], true)) {
-                $values[] = $tokens[$position];
-            } else {
-                return null;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Takes "column IN" or "column NOT IN" from the end of the tokens.
-     *
-     * @param list<array{string, string}> $tokens
-     *
-     * @return array{list<array{string, string}>, list<array{string, string}>, bool}|null column, operator, whether it is NOT IN
-     */
-    private function popOperand(array &$tokens): ?array
-    {
-        $position = count($tokens) - 2;
-        $skipSpace = static function () use (&$position, &$tokens): void {
-            while ($position >= 0 && $tokens[$position][0] === 'space') {
-                --$position;
-            }
-        };
-
-        $skipSpace();
-        $isNegated = $position >= 0 && strtoupper($tokens[$position][1]) === 'NOT';
-        if ($isNegated) {
-            --$position;
-            $skipSpace();
-        }
-
-        $end = $position;
-        while ($position >= 0) {
-            [$type, $text] = $tokens[$position];
-            if ($type !== 'word' && $type !== 'name') {
-                return null;
-            }
-            if ($position === 0 || $tokens[$position - 1][1] !== '.') {
-                break;
-            }
-            $position -= 2;
-        }
-
-        if ($position < 0) {
-            return null;
-        }
-
-        $column = array_slice($tokens, $position, $end - $position + 1);
-        array_splice($tokens, $position);
-
-        return [
-            $column,
-            $isNegated
-                ? [['space', ' '], ['word', 'NOT'], ['space', ' '], ['word', 'IN']]
-                : [['space', ' '], ['word', 'IN']],
-            $isNegated,
+        return $range === null ? null : [
+            $this->translateBitOperators(array_slice($tokens, $range[0], $range[1] - $range[0] + 1)),
+            $range[1],
         ];
-    }
-
-    /**
-     * @param list<array{string, string}> $tokens
-     *
-     * @return list<string|OracleSqlParameter>
-     */
-    private function createParts(
-        array $tokens,
-        bool $isData
-    ): array {
-        $parts = [];
-        $sql = '';
-        $positionals = 0;
-        $depth = 0;
-        /** @var array<int, bool> $isAssignment whether = gives a column its value, per depth of parentheses */
-        $isAssignment = [0 => false];
-        // comparison that waits for its right side, with the spaces behind it
-        $comparison = null;
-        $spaces = '';
-
-        foreach ($tokens as [$type, $text]) {
-            if ($type === 'space' && $comparison !== null) {
-                $spaces .= $text;
-                continue;
-            }
-
-            if ($type === 'named' || $type === 'positional') {
-                $key = $type === 'named' ? substr($text, 1) : ++$positionals;
-                $parts[] = $sql;
-                $parts[] = new OracleSqlParameter($key, ($type === 'named' ? 'b_' : 'p') . $key, $comparison);
-                $sql = '';
-                $comparison = null;
-                $spaces = '';
-                continue;
-            }
-
-            if ($comparison !== null) {
-                $isEmptyText = $type === 'text' && $text === "''";
-                $sql .= $isEmptyText ? OracleSqlParameter::compareWithEmptyText($comparison) : $comparison . $spaces;
-                $comparison = null;
-                $spaces = '';
-                if ($isEmptyText) {
-                    continue;
-                }
-            }
-
-            if ($type === 'word') {
-                $word = strtoupper($text);
-                if ($word === 'SET') {
-                    $isAssignment[$depth] = true;
-                } elseif ($word === 'WHERE') {
-                    $isAssignment[$depth] = false;
-                }
-            } elseif ($type === 'operator') {
-                if ($text === '(') {
-                    $isAssignment[++$depth] = false;
-                } elseif ($text === ')') {
-                    $depth = max(0, $depth - 1);
-                } elseif (
-                    $isData && ($text === '<>' || $text === '!=' || ($text === '=' && !$isAssignment[$depth]))
-                ) {
-                    $comparison = $text;
-                    continue;
-                }
-            }
-
-            $sql .= $text;
-        }
-
-        $parts[] = $sql . ($comparison ?? '');
-
-        return $parts;
     }
 }

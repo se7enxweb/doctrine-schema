@@ -42,6 +42,7 @@ final class OracleResult implements Result
         private readonly mixed $statement,
         private readonly array $columnNames,
         private readonly bool $readsDictionary,
+        private readonly ?int $rowCount = null,
     ) {}
 
     public function fetchNumeric(): array|false
@@ -56,11 +57,12 @@ final class OracleResult implements Result
             return false;
         }
 
-        foreach ($row as $index => $value) {
-            $row[$index] = $this->convert($value, $this->types[$index]);
+        $values = [];
+        foreach ($this->types as $index => $type) {
+            $values[] = $this->convert($row[$index] ?? null, $type);
         }
 
-        return $row;
+        return $values;
     }
 
     public function fetchAssociative(): array|false
@@ -92,7 +94,7 @@ final class OracleResult implements Result
 
     public function rowCount(): int
     {
-        return (int)oci_num_rows($this->statement);
+        return $this->rowCount ?? (int)oci_num_rows($this->statement);
     }
 
     public function columnCount(): int

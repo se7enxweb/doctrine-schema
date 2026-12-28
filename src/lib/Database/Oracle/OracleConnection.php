@@ -8,8 +8,10 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\Oracle;
 
+use Closure;
 use Doctrine\DBAL\Driver\Connection;
 use Doctrine\DBAL\Driver\Exception\NoIdentityValue;
+use Throwable;
 
 /**
  * @internal
@@ -17,6 +19,8 @@ use Doctrine\DBAL\Driver\Exception\NoIdentityValue;
 final class OracleConnection implements Connection
 {
     private const int ERROR_SEQUENCE_NOT_USED = 8002;
+
+    private const int ERROR_NO_SEQUENCE = 2289;
 
     private bool $isInTransaction = false;
 
@@ -41,14 +45,67 @@ final class OracleConnection implements Connection
         }
 
         // the banner of 18c and later has the full version in a second line
-        return preg_match_all('/\b\d+(?:\.\d+){3,}\b/', $version, $matches) > 0
-            ? $matches[0][array_key_last($matches[0])]
-            : $version;
+        preg_match_all('/\b\d+(?:\.\d+){3,}\b/', $version, $matches);
+        $fullVersion = end($matches[0]);
+
+        return $fullVersion === false ? $version : $fullVersion;
     }
 
     public function prepare(string $sql): OracleStatement
     {
-        return new OracleStatement($this, $this->translator->translate($sql));
+        return new OracleStatement($this, $sql, $this->translator->translate($sql));
+    }
+
+    /**
+     * The statement for tables where a long text (CLOB) is compared, sorted or grouped. Oracle refuses such a
+     * statement before it does anything, so only then the columns are looked up.
+     */
+    public function translateLongTexts(string $sql): ?OracleSql
+    {
+        $columns = [];
+        $rows = $this->query(
+            "SELECT TABLE_NAME, COLUMN_NAME FROM USER_TAB_COLUMNS WHERE DATA_TYPE IN ('CLOB', 'NCLOB')"
+        );
+        while (($row = $rows->fetchNumeric()) !== false) {
+            $columns[strtoupper((string)$row[0])][strtoupper((string)$row[1])] = true;
+        }
+
+        return $columns === [] ? null : $this->translator->translate($sql, $columns);
+    }
+
+    /**
+     * Runs several statements that stand for one: either all of them are done or none.
+     *
+     * @template T
+     *
+     * @param Closure(): T $statements
+     *
+     * @return T
+     */
+    public function executeTogether(Closure $statements): mixed
+    {
+        if (!$this->isInTransaction) {
+            $this->beginTransaction();
+            try {
+                $result = $statements();
+                $this->commit();
+
+                return $result;
+            } catch (Throwable $e) {
+                $this->rollBack();
+
+                throw $e;
+            }
+        }
+
+        $this->exec('SAVEPOINT DS_TOGETHER');
+        try {
+            return $statements();
+        } catch (Throwable $e) {
+            $this->exec('ROLLBACK TO SAVEPOINT DS_TOGETHER');
+
+            throw $e;
+        }
     }
 
     public function query(string $sql): OracleResult
@@ -71,7 +128,28 @@ final class OracleConnection implements Connection
      */
     public function lastInsertId(): int
     {
-        $sequence = $this->lastInsertTable === null ? null : $this->getSequence($this->lastInsertTable);
+        $table = $this->lastInsertTable;
+        if ($table === null) {
+            throw NoIdentityValue::new();
+        }
+
+        $isKnown = isset($this->sequences[$table]);
+        try {
+            return $this->getCurrentValue($this->getSequence($table));
+        } catch (OracleException $e) {
+            if (!$isKnown || $e->getCode() !== self::ERROR_NO_SEQUENCE) {
+                throw $e;
+            }
+        }
+
+        // the table was created again since, and has another sequence now
+        unset($this->sequences[$table]);
+
+        return $this->getCurrentValue($this->getSequence($table));
+    }
+
+    private function getCurrentValue(?string $sequence): int
+    {
         if ($sequence === null) {
             throw NoIdentityValue::new();
         }
@@ -79,11 +157,7 @@ final class OracleConnection implements Connection
         try {
             return (int)$this->query(sprintf('SELECT "%s".CURRVAL FROM DUAL', $sequence))->fetchOne();
         } catch (OracleException $e) {
-            if ($e->getCode() === self::ERROR_SEQUENCE_NOT_USED) {
-                throw NoIdentityValue::new($e);
-            }
-
-            throw $e;
+            throw $e->getCode() === self::ERROR_SEQUENCE_NOT_USED ? NoIdentityValue::new($e) : $e;
         }
     }
 

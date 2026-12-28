@@ -16,49 +16,47 @@ namespace Ibexa\DoctrineSchema\Database\Oracle;
 final readonly class OracleSql
 {
     /**
-     * @param list<string|OracleSqlParameter> $parts
      * @param array<string, string> $columnNames name as written in the statement, per name Oracle reports
      * @param string|null $insertTable table of an INSERT, as Oracle stores its name
      * @param bool $readsDictionary whether it reads the views that describe the tables
+     * @param list<self> $furtherRows an INSERT with several rows is one statement per row
      */
     public function __construct(
-        private array $parts,
+        private OracleSqlPart $sql,
         public array $columnNames = [],
         public ?string $insertTable = null,
         public bool $readsDictionary = false,
+        public array $furtherRows = [],
     ) {}
 
     /**
-     * @param array<int|string, true> $emptyTexts keys of the parameters that hold an empty text
+     * @param list<self> $rows
      */
-    public function toSql(array $emptyTexts = []): string
+    public function withFurtherRows(array $rows): self
     {
-        $sql = '';
-        foreach ($this->parts as $part) {
-            $sql .= is_string($part) ? $part : $part->toSql(isset($emptyTexts[$part->key]));
-        }
-
-        return $sql;
+        return new self($this->sql, $this->columnNames, $this->insertTable, $this->readsDictionary, $rows);
     }
 
     /**
-     * @param array<int|string, true> $emptyTexts keys of the parameters that hold an empty text
+     * @param array<int|string, string> $texts parameters that hold a text, an empty one included
+     */
+    public function toSql(array $texts = []): string
+    {
+        $bindNames = [];
+
+        return $this->sql->render($texts, $bindNames);
+    }
+
+    /**
+     * @param array<int|string, string> $texts parameters that hold a text, an empty one included
      *
      * @return array<int|string, string> name in the statement per key of the parameter
      */
-    public function getBindNames(array $emptyTexts = []): array
+    public function getBindNames(array $texts = []): array
     {
-        $names = [];
-        foreach ($this->parts as $part) {
-            // a comparison with an empty text has no parameter
-            if (
-                $part instanceof OracleSqlParameter
-                && ($part->comparison === null || !isset($emptyTexts[$part->key]))
-            ) {
-                $names[$part->key] = $part->bindName;
-            }
-        }
+        $bindNames = [];
+        $this->sql->render($texts, $bindNames);
 
-        return $names;
+        return $bindNames;
     }
 }

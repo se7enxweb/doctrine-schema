@@ -20,6 +20,9 @@ final class OracleSchemaManager extends DoctrineOracleSchemaManager
 {
     protected function _getPortableTableDefinition(array $table): string
     {
-        return trim(parent::_getPortableTableDefinition($table), '"');
+        $name = parent::_getPortableTableDefinition($table);
+        $unquotedName = trim($name, '"');
+
+        return $unquotedName === '' ? $name : $unquotedName;
     }
 }

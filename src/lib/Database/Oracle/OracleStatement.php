@@ -20,12 +20,19 @@ final class OracleStatement implements Statement
     /** Longest text Oracle takes as a text; a longer one travels as a CLOB. */
     private const int MAX_TEXT_BYTES = 4000;
 
-    /** @var array<int|string, array{int|string|null, \Doctrine\DBAL\ParameterType}> */
+    /** The columns compared, sorted or grouped are a CLOB. */
+    private const array LONG_TEXT_ERRORS = [932, 22848];
+
+    /** With 2,015 or more, oci8 gives back texts longer than 2,015 characters cut short, without an error. */
+    private const int MAX_LOB_PREFETCH = 2000;
+
+    /** @var array<int|string, array{int|string|null, ParameterType}> */
     private array $values = [];
 
     public function __construct(
         private readonly OracleConnection $connection,
-        private readonly OracleSql $sql,
+        private readonly string $originalSql,
+        private OracleSql $sql,
     ) {}
 
     public function bindValue(
@@ -40,22 +47,59 @@ final class OracleStatement implements Statement
 
     public function execute(): OracleResult
     {
-        $emptyTexts = [];
-        foreach ($this->values as $key => [$value]) {
-            if ($value === '') {
-                $emptyTexts[$key] = true;
+        try {
+            return $this->executeRows();
+        } catch (OracleException $e) {
+            $sql = in_array($e->getCode(), self::LONG_TEXT_ERRORS, true)
+                ? $this->connection->translateLongTexts($this->originalSql)
+                : null;
+            if ($sql === null) {
+                throw $e;
             }
         }
 
+        $this->sql = $sql;
+
+        return $this->executeRows();
+    }
+
+    private function executeRows(): OracleResult
+    {
+        if ($this->sql->furtherRows === []) {
+            return $this->executeSql($this->sql);
+        }
+
+        return $this->connection->executeTogether(function (): OracleResult {
+            $result = $this->executeSql($this->sql, 0);
+            foreach ($this->sql->furtherRows as $row) {
+                $result = $this->executeSql($row, $result->rowCount());
+            }
+
+            return $result;
+        });
+    }
+
+    /**
+     * @param int|null $rowsBefore rows the statements before have written, when several stand for one
+     */
+    private function executeSql(
+        OracleSql $sql,
+        ?int $rowsBefore = null
+    ): OracleResult {
+        $texts = $this->getTexts();
         $native = $this->connection->getNativeConnection();
-        $statement = @oci_parse($native, $this->sql->toSql($emptyTexts));
+        $statement = @oci_parse($native, $sql->toSql($texts));
         if ($statement === false) {
             throw OracleException::fromResource($native);
         }
 
+        if ((int)ini_get('oci8.prefetch_lob_size') > self::MAX_LOB_PREFETCH) {
+            oci_set_prefetch_lob($statement, self::MAX_LOB_PREFETCH);
+        }
+
         $bound = [];
         $lobs = [];
-        foreach ($this->sql->getBindNames($emptyTexts) as $key => $name) {
+        foreach ($sql->getBindNames($texts) as $key => $name) {
             if (!isset($this->values[$key])) {
                 // Oracle names the missing one (ORA-01008)
                 continue;
@@ -98,11 +142,33 @@ final class OracleStatement implements Statement
             array_walk($lobs, static fn (OCILob $lob): bool => $lob->free());
         }
 
-        if ($this->sql->insertTable !== null) {
-            $this->connection->rememberInsert($this->sql->insertTable);
+        if ($sql->insertTable !== null) {
+            $this->connection->rememberInsert($sql->insertTable);
         }
 
-        return new OracleResult($statement, $this->sql->columnNames, $this->sql->readsDictionary);
+        return new OracleResult(
+            $statement,
+            $sql->columnNames,
+            $sql->readsDictionary,
+            $rowsBefore === null ? null : $rowsBefore + (int)oci_num_rows($statement),
+        );
+    }
+
+    /**
+     * @return array<int|string, string>
+     */
+    private function getTexts(): array
+    {
+        $texts = [];
+        foreach ($this->values as $key => [$value, $type]) {
+            $isText = $type === ParameterType::STRING || $type === ParameterType::ASCII;
+            // the dictionary has no empty texts
+            if ($value === '' || ($isText && is_string($value) && !$this->sql->readsDictionary)) {
+                $texts[$key] = $value;
+            }
+        }
+
+        return $texts;
     }
 
     private function normalizeValue(
