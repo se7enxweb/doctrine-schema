@@ -20,6 +20,8 @@ final class OracleConnection implements Connection
 {
     private const int ERROR_SEQUENCE_NOT_USED = 8002;
 
+    private const int ERROR_NO_SEQUENCE = 2289;
+
     private bool $isInTransaction = false;
 
     private ?string $lastInsertTable = null;
@@ -43,9 +45,10 @@ final class OracleConnection implements Connection
         }
 
         // the banner of 18c and later has the full version in a second line
-        return preg_match_all('/\b\d+(?:\.\d+){3,}\b/', $version, $matches) > 0
-            ? $matches[0][array_key_last($matches[0])]
-            : $version;
+        preg_match_all('/\b\d+(?:\.\d+){3,}\b/', $version, $matches);
+        $fullVersion = end($matches[0]);
+
+        return $fullVersion === false ? $version : $fullVersion;
     }
 
     public function prepare(string $sql): OracleStatement
@@ -75,7 +78,7 @@ final class OracleConnection implements Connection
      *
      * @template T
      *
-     * @param \Closure(): T $statements
+     * @param Closure(): T $statements
      *
      * @return T
      */
@@ -125,7 +128,28 @@ final class OracleConnection implements Connection
      */
     public function lastInsertId(): int
     {
-        $sequence = $this->lastInsertTable === null ? null : $this->getSequence($this->lastInsertTable);
+        $table = $this->lastInsertTable;
+        if ($table === null) {
+            throw NoIdentityValue::new();
+        }
+
+        $isKnown = isset($this->sequences[$table]);
+        try {
+            return $this->getCurrentValue($this->getSequence($table));
+        } catch (OracleException $e) {
+            if (!$isKnown || $e->getCode() !== self::ERROR_NO_SEQUENCE) {
+                throw $e;
+            }
+        }
+
+        // the table was created again since, and has another sequence now
+        unset($this->sequences[$table]);
+
+        return $this->getCurrentValue($this->getSequence($table));
+    }
+
+    private function getCurrentValue(?string $sequence): int
+    {
         if ($sequence === null) {
             throw NoIdentityValue::new();
         }
@@ -133,11 +157,7 @@ final class OracleConnection implements Connection
         try {
             return (int)$this->query(sprintf('SELECT "%s".CURRVAL FROM DUAL', $sequence))->fetchOne();
         } catch (OracleException $e) {
-            if ($e->getCode() === self::ERROR_SEQUENCE_NOT_USED) {
-                throw NoIdentityValue::new($e);
-            }
-
-            throw $e;
+            throw $e->getCode() === self::ERROR_SEQUENCE_NOT_USED ? NoIdentityValue::new($e) : $e;
         }
     }
 

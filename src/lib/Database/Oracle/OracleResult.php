@@ -57,11 +57,12 @@ final class OracleResult implements Result
             return false;
         }
 
-        foreach ($row as $index => $value) {
-            $row[$index] = $this->convert($value, $this->types[$index]);
+        $values = [];
+        foreach ($this->types as $index => $type) {
+            $values[] = $this->convert($row[$index] ?? null, $type);
         }
 
-        return $row;
+        return $values;
     }
 
     public function fetchAssociative(): array|false

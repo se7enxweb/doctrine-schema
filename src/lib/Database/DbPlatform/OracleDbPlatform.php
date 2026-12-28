@@ -113,7 +113,7 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
         array $columns,
         array $options = []
     ): array {
-        /** @var array<\Doctrine\DBAL\Schema\Index> $indexes */
+        /** @var array<Index> $indexes */
         $indexes = $options['indexes'] ?? [];
         $primaryKey = $this->normalizeNames($options['primary'] ?? []);
         $options['indexes'] = $this->removeRepeatedIndexes($indexes, $primaryKey);
@@ -139,10 +139,10 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
     /**
      * Oracle refuses a second index on the same columns (ORA-01408).
      *
-     * @param array<\Doctrine\DBAL\Schema\Index> $indexes
+     * @param array<Index> $indexes
      * @param list<string> $primaryKey
      *
-     * @return list<\Doctrine\DBAL\Schema\Index>
+     * @return list<Index>
      */
     private function removeRepeatedIndexes(
         array $indexes,

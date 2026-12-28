@@ -26,7 +26,7 @@ final class OracleStatement implements Statement
     /** With 2,015 or more, oci8 gives back texts longer than 2,015 characters cut short, without an error. */
     private const int MAX_LOB_PREFETCH = 2000;
 
-    /** @var array<int|string, array{int|string|null, \Doctrine\DBAL\ParameterType}> */
+    /** @var array<int|string, array{int|string|null, ParameterType}> */
     private array $values = [];
 
     public function __construct(
@@ -70,14 +70,12 @@ final class OracleStatement implements Statement
         }
 
         return $this->connection->executeTogether(function (): OracleResult {
-            $rowCount = $this->executeSql($this->sql)->rowCount();
-            $rows = $this->sql->furtherRows;
-            $last = array_pop($rows);
-            foreach ($rows as $row) {
-                $rowCount += $this->executeSql($row)->rowCount();
+            $result = $this->executeSql($this->sql, 0);
+            foreach ($this->sql->furtherRows as $row) {
+                $result = $this->executeSql($row, $result->rowCount());
             }
 
-            return $this->executeSql($last, $rowCount);
+            return $result;
         });
     }
 

@@ -21,14 +21,14 @@ use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\OracleCapabilities;
 use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
 use Ibexa\DoctrineSchema\Database\Oracle\OracleDriver;
 use Ibexa\DoctrineSchema\Importer\SchemaImporter;
-use PHPUnit\Framework\Attributes\CoversNamespace;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Needs a server: ORACLE_DATABASE_URL=oci8://user:password@host:1521/SERVICE.
  */
-#[CoversNamespace('Ibexa\DoctrineSchema\Database\Oracle')]
+#[CoversClass(OracleDriver::class)]
 #[RequiresPhpExtension('oci8')]
 final class OracleDriverTest extends TestCase
 {
