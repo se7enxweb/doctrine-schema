@@ -43,6 +43,18 @@ final class IdGeneratorTest extends BaseMongoDbTestCase
         self::assertSame(301, (new IdGenerator($this->connection))->next('ezkeyword'));
     }
 
+    public function testIdChosenElsewhereIsNotGivenOutAgain(): void
+    {
+        $generator = new IdGenerator($this->connection);
+        $first = $generator->next('ezsection');
+
+        $generator->notice('ezsection', 'id', $first + 10);
+        $generator->notice('ezsection', 'id', $first + 5);
+
+        self::assertSame($first + 11, $generator->next('ezsection'));
+        self::assertSame($first + 12, (new IdGenerator($this->connection))->next('ezsection'));
+    }
+
     public function testNamesOfTheCountersAreThoseOfExponential(): void
     {
         $generator = new IdGenerator($this->connection);
