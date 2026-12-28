@@ -14,9 +14,9 @@ spl_autoload_register(static function (string $class): void {
         require dirname(__DIR__) . '/src/lib/MongoDb/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
     }
 });
-ini_set('memory_limit', '4G');
+ini_set('memory_limit', '8G');
 
-const ITEMS = 50000;
+define('ITEMS', (int)(getenv('ITEMS') ?: 50000));
 const SECTIONS = 10;
 
 $mongo = new Connection(ConnectionSettings::fromUrl((string)getenv('MONGODB_URL')));
@@ -43,6 +43,23 @@ $indexes = [
 mt_srand(7);
 $words = ['Aare', 'Berg', 'Chronik', 'Dorf', 'Energie', 'Fluss', 'Garten', 'Haus', 'Insel', 'Jahr', 'Kultur', 'Licht', 'Markt', 'Natur', 'Orgel', 'Preis', 'Quelle', 'Reise', 'Schule', 'Theater', 'Umwelt', 'Verein', 'Wetter', 'Zeitung'];
 $rows = array_fill_keys(array_keys($tables), []);
+$counts = array_fill_keys(array_keys($tables), 0);
+foreach ($tables as $table => $columns) {
+    $pg->exec("CREATE TABLE $table (" . implode(', ', $columns) . ')');
+}
+$store = static function (int $atLeast) use (&$rows, &$counts, $tables, $mongo, $pg): void {
+    foreach ($tables as $table => $columns) {
+        if (count($rows[$table]) < $atLeast || $rows[$table] === []) {
+            continue;
+        }
+        $names = array_map(static fn (string $c): string => strtok($c, ' '), $columns);
+        $mongo->insertMany($table, array_map(static fn (array $r): array => array_combine($names, $r), $rows[$table]));
+        $values = implode(',', array_map(static fn (array $r): string => '(' . implode(',', array_map(static fn ($v): string => $v === null ? 'NULL' : (is_int($v) ? (string)$v : $pg->quote((string)$v)), $r)) . ')', $rows[$table]));
+        $pg->exec("INSERT INTO $table VALUES $values");
+        $counts[$table] += count($rows[$table]);
+        $rows[$table] = [];
+    }
+};
 $attributeId = 0;
 $paths = [2 => '/1/2/'];
 $areaSizes = [100, 1000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000];
@@ -80,22 +97,17 @@ for ($id = 10; $id < ITEMS + 10; ++$id) {
         }
     }
     $rows['ezcobj_state_link'][] = [$id, mt_rand(1, 10) < 9 ? 1 : 2];
+    $store(2000);
 }
+$store(1);
 
 foreach ($tables as $table => $columns) {
-    $names = array_map(static fn (string $c): string => strtok($c, ' '), $columns);
-    $pg->exec("CREATE TABLE $table (" . implode(', ', $columns) . ')');
-    foreach (array_chunk($rows[$table], 2000) as $chunk) {
-        $mongo->insertMany($table, array_map(static fn (array $r): array => array_combine($names, $r), $chunk));
-        $values = implode(',', array_map(static fn (array $r): string => '(' . implode(',', array_map(static fn ($v): string => $v === null ? 'NULL' : (is_int($v) ? (string)$v : $pg->quote((string)$v)), $r)) . ')', $chunk));
-        $pg->exec("INSERT INTO $table VALUES $values");
-    }
     foreach ($indexes[$table] as $i => $fields) {
         $mongo->createIndexes($table, [['key' => array_fill_keys($fields, 1), 'name' => "i$i"]]);
         $list = implode(', ', array_map(static fn (string $f): string => $f . (in_array($f, ['path_string'], true) ? ' text_pattern_ops' : ''), $fields));
         $pg->exec("CREATE INDEX {$table}_$i ON $table ($list)");
     }
-    printf("%-28s %7d rows\n", $table, count($rows[$table]));
+    printf("%-28s %7d rows\n", $table, $counts[$table]);
 }
 unset($rows);
 $pg->exec('ANALYZE');
@@ -135,89 +147,281 @@ function report(string $what, array $timed, string $extra = ''): void
     printf("%-62s median %8.1f ms   p95 %8.1f ms   %s\n", $what, $timed[0], $timed[1], $extra);
 }
 
-// --- 1. list with the permissions of an editor
-// The editor may read: (section 1 to 4, state 1) or (everything below one area) or (own content)
-$editor = 20;
-$allowedPath = $paths[$areas[3]];
-$sqlWhere = "c.status = 1 AND v.status = 1
-    AND c.id IN (SELECT contentobject_id FROM ezcontentobject_tree WHERE path_string LIKE :path)
-    AND ((c.section_id IN (1,2,3,4) AND c.id IN (SELECT contentobject_id FROM ezcobj_state_link WHERE contentobject_state_id IN (1)))
-        OR c.id IN (SELECT contentobject_id FROM ezcontentobject_tree WHERE path_string LIKE '$allowedPath%')
-        OR c.owner_id = $editor)
-    AND (c.language_mask & 7) > 0";
-$sqlFrom = 'FROM ezcontentobject c INNER JOIN ezcontentobject_version v ON c.id = v.contentobject_id
-    LEFT JOIN ezcontentobject_tree m ON m.contentobject_id = c.id AND m.main_node_id = m.node_id';
+// Indexes that hold everything the walk needs besides the subtree
+foreach (['name', 'published'] as $sort) {
+    $mongo->createIndexes('ezcontentobject', [['key' => [$sort => 1, 'id' => 1, 'status' => 1, 'section_id' => 1, 'owner_id' => 1, 'language_mask' => 1], 'name' => "walk_$sort"]]);
+}
+$manager = new MongoDB\Driver\Manager((string)getenv('MONGODB_URL'));
 
-$inSubtree = static fn (string $prefix, string $as): array => ['$lookup' => [
-    'from' => 'ezcontentobject_tree', 'localField' => 'id', 'foreignField' => 'contentobject_id',
-    'pipeline' => [['$match' => path($prefix)], ['$limit' => 1], ['$project' => ['_id' => 1]]], 'as' => $as,
-]];
-$states = ['$lookup' => [
-    'from' => 'ezcobj_state_link', 'localField' => 'id', 'foreignField' => 'contentobject_id',
-    'pipeline' => [['$match' => ['contentobject_state_id' => ['$in' => [1]]]], ['$limit' => 1], ['$project' => ['_id' => 1]]], 'as' => '_s',
-]];
-$version = ['$lookup' => [
-    'from' => 'ezcontentobject_version', 'localField' => 'id', 'foreignField' => 'contentobject_id',
-    'pipeline' => [['$match' => ['status' => 1]], ['$limit' => 1], ['$project' => ['_id' => 1]]], 'as' => '_v',
-]];
+$editors = [
+    'editor who may read most' => ['sections' => [1, 2, 3, 4], 'states' => [1], 'area' => $areas[3], 'owner' => 20],
+    'editor of own items' => ['sections' => [0], 'states' => [0], 'area' => $small, 'owner' => 20],
+    'editor of one small area' => ['sections' => [0], 'states' => [0], 'area' => $small, 'owner' => 9999],
+];
 $own = ['status' => 1, 'language_mask' => ['$bitsAnySet' => 7]];
-$allowed = ['$or' => [
-    ['section_id' => ['$in' => [1, 2, 3, 4]], '_s' => ['$ne' => []]],
-    ['_a' => ['$ne' => []]],
-    ['owner_id' => $editor],
-]];
 
 $ids = static fn (string $collection, array $filter): array => array_column(
     $mongo->find($collection, $filter, ['projection' => ['contentobject_id' => 1]]),
     'contentobject_id'
 );
 
-foreach (['smallest area' => $paths[$small], 'large area' => $paths[$big], 'whole site' => '/1/2/'] as $scope => $prefix) {
-    echo "== $scope, ", $mongo->count('ezcontentobject_tree', path($prefix)), " locations\n";
-    foreach (['name' => 'c.name', 'published' => 'c.published'] as $sort => $sqlSort) {
-        $statement = $pg->prepare("SELECT DISTINCT c.*, m.main_node_id, $sqlSort AS s $sqlFrom WHERE $sqlWhere ORDER BY s, c.id LIMIT 25");
-        report("PostgreSQL, list by $sort", $a = timed(static function () use ($statement, $prefix): array {
-            $statement->execute(['path' => $prefix . '%']);
+// C: id lists read first, then one plain query
+$lists = static function (string $prefix, array $e) use ($ids, $own, $paths): array {
+    return ['$and' => [$own, ['id' => ['$in' => $ids('ezcontentobject_tree', path($prefix))]], ['$or' => [
+        ['section_id' => ['$in' => $e['sections']], 'id' => ['$nin' => $ids('ezcobj_state_link', ['contentobject_state_id' => ['$nin' => $e['states']]])]],
+        ['id' => ['$in' => $ids('ezcontentobject_tree', path($paths[$e['area']]))]],
+        ['owner_id' => $e['owner']],
+    ]]]];
+};
 
-            return array_column($statement->fetchAll(), 'id');
-        }), count($a[2] ?? []) . ' items');
-
-        $order = [$sort => 1, 'id' => 1];
-        // A: checks while walking through the content in the order of the list, stops after 25
-        $pipelineA = [['$match' => $own], ['$sort' => $order], $inSubtree($prefix, '_t'), ['$match' => ['_t' => ['$ne' => []]]],
-            $states, $inSubtree($allowedPath, '_a'), ['$match' => $allowed], $version, ['$match' => ['_v' => ['$ne' => []]]], ['$limit' => 25], ['$project' => ['_id' => 0]]];
-        report("MongoDB A, content first, list by $sort", $b = timed(static fn (): array => array_column($mongo->aggregate('ezcontentobject', $pipelineA, ['allowDiskUse' => true]), 'id'), 5),
-            $b[2] === $a[2] ? 'same items' : 'OTHER ITEMS');
-        // B: the locations of the subtree first
-        $pipelineB = [['$match' => path($prefix)], ['$group' => ['_id' => '$contentobject_id']],
-            ['$lookup' => ['from' => 'ezcontentobject', 'localField' => '_id', 'foreignField' => 'id', 'as' => 'c']], ['$unwind' => '$c'], ['$replaceRoot' => ['newRoot' => '$c']],
-            ['$match' => $own], $states, $inSubtree($allowedPath, '_a'), ['$match' => $allowed], $version, ['$match' => ['_v' => ['$ne' => []]]], ['$sort' => $order], ['$limit' => 25], ['$project' => ['_id' => 0]]];
-        report("MongoDB B, subtree first, list by $sort", $b = timed(static fn (): array => array_column($mongo->aggregate('ezcontentobject_tree', $pipelineB, ['allowDiskUse' => true]), 'id'), 5),
-            $b[2] === $a[2] ? 'same items' : 'OTHER ITEMS');
-        // C: id lists read first, then one plain find
-        $filterC = static function () use ($ids, $prefix, $own, $allowedPath, $editor): array {
-            return ['$and' => [$own, ['id' => ['$in' => $ids('ezcontentobject_tree', path($prefix))]], ['$or' => [
-                ['section_id' => ['$in' => [1, 2, 3, 4]], 'id' => ['$nin' => $ids('ezcobj_state_link', ['contentobject_state_id' => ['$nin' => [1]]])]],
-                ['id' => ['$in' => $ids('ezcontentobject_tree', path($allowedPath))]],
-                ['owner_id' => $editor],
-            ]]]];
-        };
-        report("MongoDB C, id lists, list by $sort", $b = timed(static fn (): array => array_column($mongo->find('ezcontentobject', $filterC(), ['sort' => $order, 'limit' => 25]), 'id'), 5),
-            $b[2] === $a[2] ? 'same items' : 'OTHER ITEMS');
+// which of these items may be seen: asked for one portion at a time
+$allowed = static function (array $rows, string $prefix, array $e) use ($ids, $paths): array {
+    $in = ['contentobject_id' => ['$in' => array_column($rows, 'id')]];
+    $below = array_flip($ids('ezcontentobject_tree', path($prefix) + $in));
+    $free = array_flip($ids('ezcontentobject_tree', path($paths[$e['area']]) + $in));
+    $state = array_flip($ids('ezcobj_state_link', ['contentobject_state_id' => ['$in' => $e['states']]] + $in));
+    $found = [];
+    foreach ($rows as $row) {
+        $id = $row['id'];
+        if (isset($below[$id]) && (isset($free[$id]) || $row['owner_id'] === $e['owner'] || (isset($state[$id]) && in_array($row['section_id'], $e['sections'], true)))) {
+            $found[] = $id;
+        }
     }
-    $statement = $pg->prepare("SELECT COUNT(DISTINCT c.id) $sqlFrom WHERE $sqlWhere");
-    report('PostgreSQL, count', $a = timed(static function () use ($statement, $prefix): int {
-        $statement->execute(['path' => $prefix . '%']);
 
-        return (int)$statement->fetchColumn();
-    }), (string)$a[2]);
-    $countB = array_merge(array_slice($pipelineB, 0, -3), [['$count' => 'n']]);
-    report('MongoDB B, count', $b = timed(static fn (): int => (int)($mongo->aggregate('ezcontentobject_tree', $countB, ['allowDiskUse' => true])[0]['n'] ?? 0), 5), (string)$b[2]);
-    report('MongoDB C, count', $b = timed(static fn (): int => $mongo->count('ezcontentobject', $filterC()), 5), (string)$b[2]);
-    echo "\n";
+    return $found;
+};
+
+// D: walk the index in the order of the list, check portions of 200, stop after 25 hits or after $most items
+$walk = static function (string $prefix, array $e, string $sort, int $most = PHP_INT_MAX) use ($manager, $own, $allowed): ?array {
+    $cursor = $manager->executeQuery('measure.ezcontentobject', new MongoDB\Driver\Query($own, [
+        'sort' => [$sort => 1, 'id' => 1], 'hint' => "walk_$sort", 'batchSize' => 200,
+        'projection' => ['_id' => 0, 'id' => 1, 'section_id' => 1, 'owner_id' => 1],
+    ]));
+    $cursor->setTypeMap(['root' => 'array', 'document' => 'array', 'array' => 'array']);
+    $found = $portion = [];
+    $seen = 0;
+    foreach ($cursor as $row) {
+        $portion[] = $row;
+        if (count($portion) === 200) {
+            array_push($found, ...$allowed($portion, $prefix, $e));
+            $seen += 200;
+            $portion = [];
+            if (count($found) >= 25) {
+                return array_slice($found, 0, 25);
+            }
+            if ($seen >= $most) {
+                return null;
+            }
+        }
+    }
+    if ($portion !== []) {
+        array_push($found, ...$allowed($portion, $prefix, $e));
+    }
+
+    return array_slice($found, 0, 25);
+};
+
+// E: a small subtree by lists, else walk 2,000 items, else start with what the permissions allow when that is little
+$adaptive = static function (string $prefix, array $e, string $sort) use ($mongo, $walk, $lists, $own, $ids, $paths, $allowed): array {
+    $order = [$sort => 1, 'id' => 1];
+    $fields = ['id' => 1, 'section_id' => 1, 'owner_id' => 1, $sort => 1];
+    $below = $mongo->find('ezcontentobject_tree', path($prefix), ['limit' => 2001, 'projection' => ['contentobject_id' => 1]]);
+    if (count($below) <= 2000) {
+        $rows = $mongo->find('ezcontentobject', $own + ['id' => ['$in' => array_column($below, 'contentobject_id')]], ['sort' => $order, 'projection' => $fields]);
+
+        return $rows === [] ? [] : array_slice($allowed($rows, $prefix, $e), 0, 25);
+    }
+    $found = $walk($prefix, $e, $sort, 2000);
+    if ($found !== null) {
+        return $found;
+    }
+    $candidates = $mongo->find('ezcontentobject', $own + ['$or' => [
+        ['owner_id' => $e['owner']], ['section_id' => ['$in' => $e['sections']]], ['id' => ['$in' => $ids('ezcontentobject_tree', path($paths[$e['area']]))]],
+    ]], ['limit' => 20001, 'projection' => $fields]);
+    if (count($candidates) <= 20000) {
+        usort($candidates, static fn (array $a, array $b): int => [$a[$sort], $a['id']] <=> [$b[$sort], $b['id']]);
+        $found = [];
+        foreach (array_chunk($candidates, 1000) as $portion) {
+            array_push($found, ...$allowed($portion, $prefix, $e));
+            if (count($found) >= 25) {
+                break;
+            }
+        }
+
+        return array_slice($found, 0, 25);
+    }
+
+    return array_column($mongo->find('ezcontentobject', $lists($prefix, $e), ['sort' => $order, 'limit' => 25]), 'id');
+};
+
+// F: a compact search collection, one document per item; "src" are the documents it was made from
+$entries = static function (array $contentIds) use ($manager): array {
+    $read = static function (string $collection, array $filter, array $fields) use ($manager): array {
+        $cursor = $manager->executeQuery('measure.' . $collection, new MongoDB\Driver\Query($filter, ['projection' => array_fill_keys($fields, 1)]));
+        $cursor->setTypeMap(['root' => 'array']);
+
+        return $cursor->toArray();
+    };
+    $documents = [];
+    foreach ($read('ezcontentobject', ['id' => ['$in' => $contentIds], 'status' => 1], ['id', 'name', 'published', 'section_id', 'owner_id', 'language_mask']) as $c) {
+        $documents[$c['id']] = ['_id' => $c['id'], 'name' => $c['name'], 'published' => $c['published'], 'section' => $c['section_id'], 'owner' => $c['owner_id'], 'languages' => $c['language_mask'], 'states' => [], 'path' => [], 'src' => [$c['_id']]];
+    }
+    foreach ($read('ezcontentobject_tree', ['contentobject_id' => ['$in' => $contentIds]], ['contentobject_id', 'path_string']) as $t) {
+        $id = $t['contentobject_id'];
+        if (isset($documents[$id])) {
+            $nodes = array_map('intval', explode('/', trim($t['path_string'], '/')));
+            $documents[$id]['path'] = array_values(array_unique(array_merge($documents[$id]['path'], $nodes)));
+            $documents[$id]['src'][] = $t['_id'];
+        }
+    }
+    foreach ($read('ezcobj_state_link', ['contentobject_id' => ['$in' => $contentIds]], ['contentobject_id', 'contentobject_state_id']) as $l) {
+        if (isset($documents[$l['contentobject_id']])) {
+            $documents[$l['contentobject_id']]['states'][] = $l['contentobject_state_id'];
+            $documents[$l['contentobject_id']]['src'][] = $l['_id'];
+        }
+    }
+
+    return $documents;
+};
+$refresh = static function (array $contentIds) use ($entries, $manager): void {
+    foreach (array_chunk($contentIds, 1000) as $part) {
+        $new = $entries($part);
+        $bulk = new MongoDB\Driver\BulkWrite(['ordered' => false]);
+        foreach ($part as $id) {
+            isset($new[$id]) ? $bulk->update(['_id' => $id], $new[$id], ['upsert' => true]) : $bulk->delete(['_id' => $id]);
+        }
+        $manager->executeBulkWrite('measure.search_index', $bulk, ['writeConcern' => new MongoDB\Driver\WriteConcern('majority')]);
+    }
+};
+
+$session = $manager->startSession();
+$manager->executeCommand('measure', new MongoDB\Driver\Command(['ping' => 1]), ['session' => $session]);
+$position = ['startAtOperationTime' => $session->getOperationTime()];
+$start = hrtime(true);
+$refresh(array_column($mongo->find('ezcontentobject', [], ['projection' => ['id' => 1]]), 'id'));
+foreach (['name', 'published'] as $sort) {
+    $mongo->createIndexes('search_index', [['key' => ['path' => 1, $sort => 1, '_id' => 1], 'name' => $sort]]);
+}
+$mongo->createIndexes('search_index', [['key' => ['owner' => 1], 'name' => 'owner'], ['key' => ['src' => 1], 'name' => 'src']]);
+printf("\nCompact search collection built in %.1f s\n", (hrtime(true) - $start) / 1e9);
+foreach (array_merge(array_keys($tables), ['search_index']) as $collection) {
+    $stats = $mongo->aggregate($collection, [['$collStats' => ['storageStats' => (object)[]]]])[0]['storageStats'];
+    printf("  %-28s data %7.1f MB   on disk %7.1f MB   indexes %7.1f MB\n", $collection, $stats['size'] / 1e6, $stats['storageSize'] / 1e6, $stats['totalIndexSize'] / 1e6);
 }
 
-// --- 2. large changes in one transaction
+$compact = static fn (string $prefix, array $e): array => ['path' => (int)basename($prefix), 'languages' => ['$bitsAnySet' => 7], '$or' => [
+    ['section' => ['$in' => $e['sections']], 'states' => ['$in' => $e['states']]], ['path' => $e['area']], ['owner' => $e['owner']],
+]];
+$compactIds = static function (string $prefix, array $e, array $options) use ($manager, $compact): array {
+    $cursor = $manager->executeQuery('measure.search_index', new MongoDB\Driver\Query($compact($prefix, $e), $options + ['projection' => ['_id' => 1]]));
+    $cursor->setTypeMap(['root' => 'array']);
+
+    return array_column($cursor->toArray(), '_id');
+};
+
+// --- 1. lists and totals
+foreach ($editors as $who => $e) {
+    $sqlWhere = "c.status = 1 AND v.status = 1
+        AND c.id IN (SELECT contentobject_id FROM ezcontentobject_tree WHERE path_string LIKE :path)
+        AND ((c.section_id IN (" . implode(',', $e['sections']) . ") AND c.id IN (SELECT contentobject_id FROM ezcobj_state_link WHERE contentobject_state_id IN (" . implode(',', $e['states']) . ")))
+            OR c.id IN (SELECT contentobject_id FROM ezcontentobject_tree WHERE path_string LIKE '{$paths[$e['area']]}%')
+            OR c.owner_id = {$e['owner']})
+        AND (c.language_mask & 7) > 0";
+    $sqlFrom = 'FROM ezcontentobject c INNER JOIN ezcontentobject_version v ON c.id = v.contentobject_id
+        LEFT JOIN ezcontentobject_tree m ON m.contentobject_id = c.id AND m.main_node_id = m.node_id';
+    foreach (['smallest area' => $paths[$small], 'large area' => $paths[$big], 'whole site' => '/1/2/'] as $scope => $prefix) {
+        echo "\n== $who, $scope, ", $mongo->count('ezcontentobject_tree', path($prefix)), " locations\n";
+        foreach (['name', 'published'] as $sort) {
+            $statement = $pg->prepare("SELECT DISTINCT c.*, m.main_node_id, c.$sort AS s $sqlFrom WHERE $sqlWhere ORDER BY s, c.id LIMIT 25");
+            report("PostgreSQL, list by $sort", $a = timed(static function () use ($statement, $prefix): array {
+                $statement->execute(['path' => $prefix . '%']);
+
+                return array_column($statement->fetchAll(), 'id');
+            }), count($a[2] ?? []) . ' items');
+            $order = ['sort' => [$sort => 1, 'id' => 1], 'limit' => 25];
+            $check = static function (string $what, callable $f) use (&$a, $sort): void {
+                $b = timed($f, 5);
+                report("MongoDB $what, by $sort", $b, $b[2] === $a[2] ? 'same items' : 'OTHER ITEMS');
+            };
+            $check('C, id lists', static fn (): array => array_column($mongo->find('ezcontentobject', $lists($prefix, $e), $order), 'id'));
+            $known = $lists($prefix, $e);
+            $check('C, id lists kept', static fn (): array => array_column($mongo->find('ezcontentobject', $known, $order), 'id'));
+            $check('C, id lists kept, index forced', static fn (): array => array_column($mongo->find('ezcontentobject', $known, $order + ['hint' => "walk_$sort"]), 'id'));
+            $check('D, walk in portions of 200', static fn (): array => $walk($prefix, $e, $sort));
+            $check('E, choice by size', static fn (): array => $adaptive($prefix, $e, $sort));
+            $check('F, compact collection', static fn (): array => $compactIds($prefix, $e, ['sort' => [$sort => 1, '_id' => 1], 'limit' => 25]));
+        }
+        $statement = $pg->prepare("SELECT COUNT(DISTINCT c.id) $sqlFrom WHERE $sqlWhere");
+        report('PostgreSQL, total', $a = timed(static function () use ($statement, $prefix): int {
+            $statement->execute(['path' => $prefix . '%']);
+
+            return (int)$statement->fetchColumn();
+        }, 5), (string)$a[2]);
+        report('MongoDB C, total', $b = timed(static fn (): int => $mongo->count('ezcontentobject', $lists($prefix, $e)), 5), (string)$b[2]);
+        report('MongoDB F, total', $b = timed(static fn (): int => $mongo->count('search_index', $compact($prefix, $e)), 5), (string)$b[2]);
+        report('MongoDB F, total up to 1,000', $b = timed(static fn (): int => count($compactIds($prefix, $e, ['limit' => 1000])), 5), (string)$b[2]);
+    }
+}
+
+// --- 2. how the compact collection learns of changes another program made
+$catchUp = static function () use ($manager, &$position, $refresh): int {
+    $contentOf = static function (string $collection, string $field, string $by, array $keys) use ($manager): array {
+        $cursor = $manager->executeQuery('measure.' . $collection, new MongoDB\Driver\Query([$by => ['$in' => $keys]], ['projection' => [$field => 1]]));
+        $cursor->setTypeMap(['root' => 'array']);
+
+        return array_column($cursor->toArray(), $field);
+    };
+    $command = new MongoDB\Driver\Command([
+        'aggregate' => 1,
+        'pipeline' => [
+            ['$changeStream' => (object)$position],
+            ['$match' => ['ns.coll' => ['$in' => ['ezcontentobject', 'ezcontentobject_tree', 'ezcobj_state_link']]]],
+            ['$project' => ['documentKey' => 1, 'ns' => 1, 'operationType' => 1]],
+        ],
+        'cursor' => (object)[],
+    ], ['maxAwaitTimeMS' => 10]);
+    $cursor = $manager->executeReadCommand('measure', $command);
+    $cursor->setTypeMap(['root' => 'array', 'document' => 'array']);
+    $changed = [];
+    $empty = 0;
+    for ($cursor->rewind(); $empty < 2; $cursor->next()) {
+        $event = $cursor->current();
+        if ($event === null) {
+            ++$empty;
+            continue;
+        }
+        $empty = 0;
+        $position = ['resumeAfter' => $event['_id']];
+        $changed[$event['ns']['coll']][] = $event['documentKey']['_id'];
+    }
+    $contentIds = [];
+    foreach ($changed as $collection => $keys) {
+        foreach (array_chunk($keys, 5000) as $part) {
+            array_push($contentIds, ...$contentOf($collection, $collection === 'ezcontentobject' ? 'id' : 'contentobject_id', '_id', $part));
+            array_push($contentIds, ...$contentOf('search_index', '_id', 'src', $part));
+        }
+    }
+    $contentIds = array_values(array_unique($contentIds));
+    $refresh($contentIds);
+
+    return count($contentIds);
+};
+echo "\n== Learning of changes through a change stream, asked before a search\n";
+$step = static function (string $what) use ($catchUp): void {
+    $start = hrtime(true);
+    $n = $catchUp();
+    printf("%-50s %6d items renewed in %8.1f ms\n", $what, $n, (hrtime(true) - $start) / 1e6);
+};
+$step('since the build');
+$mongo->update('ezcontentobject', ['id' => 500], ['$set' => ['section_id' => 77]]);
+$step('one item changed');
+echo '  seen: ', $mongo->count('search_index', ['section' => 77]) === 1 ? 'yes' : 'NO', "\n";
+$step('no change');
+$mongo->delete('ezcobj_state_link', ['contentobject_id' => 501]);
+$step('one state removed');
+echo '  seen: ', $mongo->count('search_index', ['src' => ['$size' => 2]]) === 1 ? 'yes' : 'NO', "\n";
+
+// --- 3. large changes
 function transaction(Connection $mongo, callable $f): float
 {
     $start = hrtime(true);
@@ -235,57 +439,45 @@ function transaction(Connection $mongo, callable $f): float
     return (hrtime(true) - $start) / 1e9;
 }
 
-$move = static function (int $area, string $target, bool $single) use ($mongo): int {
-    $source = $mongo->findOne('ezcontentobject_tree', ['node_id' => $area]);
-    $old = $source['path_string'];
-    $new = $target . $area . '/';
+echo "\n== Large changes\n";
+$n = 0;
+$target = $areas[4] === $big ? $areas[5] : $areas[4];
+$seconds = transaction($mongo, static function () use ($mongo, $big, $paths, $target, &$n): void {
+    $old = $paths[$big];
+    $new = $paths[$target] . $big . '/';
     $updates = [];
     foreach ($mongo->find('ezcontentobject_tree', path($old)) as $row) {
-        $set = ['path_string' => $new . substr($row['path_string'], strlen($old)), 'depth' => $row['depth'] + substr_count($new, '/') - substr_count($old, '/')];
-        if ($row['node_id'] === $area) {
-            $set['parent_node_id'] = (int)basename($target);
-        }
-        $updates[] = [['node_id' => $row['node_id']], ['$set' => $set]];
+        $set = ['path_string' => $new . substr($row['path_string'], strlen($old)), 'depth' => $row['depth'] + 1];
+        $updates[] = [['node_id' => $row['node_id']], ['$set' => $row['node_id'] === $big ? $set + ['parent_node_id' => $target] : $set]];
     }
-    foreach ($single ? array_chunk($updates, 1) : [$updates] as $part) {
-        $mongo->updateEach('ezcontentobject_tree', $part);
-    }
-
-    return count($updates);
-};
-echo "== Large changes in one transaction\n";
-$target = $paths[$areas[4]];
-foreach ([true, false] as $i => $single) {
-    $n = 0;
-    $seconds = transaction($mongo, static function () use ($move, $big, $target, $single, &$n): void {
-        $n = $move($big, $single ? $target : '/1/2/', $single);
-    });
-    printf("MongoDB, move %d locations, %s: %.2f s\n", $n, $single ? 'one update after the other' : 'all updates in one call', $seconds);
-}
-$start = hrtime(true);
-$pg->beginTransaction();
-$nodes = $pg->query("SELECT node_id, path_string FROM ezcontentobject_tree WHERE path_string LIKE '{$paths[$big]}%'")->fetchAll();
-$update = $pg->prepare('UPDATE ezcontentobject_tree SET path_string = ? WHERE node_id = ?');
-foreach ($nodes as $row) {
-    $update->execute([$target . $big . '/' . substr($row['path_string'], strlen($paths[$big])), $row['node_id']]);
-}
-$pg->commit();
-printf("PostgreSQL, move %d locations, one update after the other: %.2f s\n", count($nodes), (hrtime(true) - $start) / 1e9);
-
-// every step of the Platform when a subtree is deleted: per content its fields, names, versions, states ...
-$perContent = ['ezcontentobject_attribute', 'ezcontentobject_name', 'ezcontentobject_version', 'ezcobj_state_link', 'ezcontentobject_tree'];
-$area = $areas[5];
-$count = 0;
-$seconds = transaction($mongo, static function () use ($mongo, $paths, $area, $perContent, &$count): void {
-    foreach ($mongo->find('ezcontentobject_tree', path($paths[$area])) as $row) {
-        ++$count;
-        $mongo->findOne('ezcontentobject', ['id' => $row['contentobject_id']]);
-        $mongo->find('ezcontentobject_attribute', ['contentobject_id' => $row['contentobject_id']]);
-        $mongo->count('ezcontentobject_tree', ['contentobject_id' => $row['contentobject_id']]);
-        foreach ($perContent as $collection) {
-            $mongo->delete($collection, ['contentobject_id' => $row['contentobject_id']]);
-        }
-        $mongo->delete('ezcontentobject', ['id' => $row['contentobject_id']]);
-    }
+    $n = count($updates);
+    $mongo->updateEach('ezcontentobject_tree', $updates);
 });
-printf("MongoDB, delete %d content items one after the other: %.2f s\n", $count, $seconds);
+printf("Move %d locations, one transaction: %.2f s\n", $n, $seconds);
+$step('  the compact collection afterwards');
+
+// Deepest locations first: whatever is left after a part is a complete, smaller subtree
+$area = $areas[6] === $big ? $areas[7] : $areas[6];
+$locations = $mongo->find('ezcontentobject_tree', path($paths[$area]), ['sort' => ['depth' => -1], 'projection' => ['contentobject_id' => 1, 'depth' => 1]]);
+$longest = $total = 0.0;
+foreach (array_chunk(array_column($locations, 'contentobject_id'), 500) as $portion) {
+    $seconds = transaction($mongo, static function () use ($mongo, $portion): void {
+        $in = ['contentobject_id' => ['$in' => $portion]];
+        $mongo->find('ezcontentobject', ['id' => ['$in' => $portion]]);
+        $mongo->find('ezcontentobject_attribute', $in);
+        foreach (['ezcontentobject_attribute', 'ezcontentobject_name', 'ezcontentobject_version', 'ezcobj_state_link', 'ezcontentobject_tree'] as $collection) {
+            $mongo->delete($collection, $in);
+        }
+        $mongo->delete('ezcontentobject', ['id' => ['$in' => $portion]]);
+    });
+    $total += $seconds;
+    $longest = max($longest, $seconds);
+    $nodes = $mongo->find('ezcontentobject_tree', path($paths[$area]), ['projection' => ['node_id' => 1, 'parent_node_id' => 1]]);
+    $orphans = array_diff(array_column($nodes, 'parent_node_id'), array_column($nodes, 'node_id'), [2]);
+    if ($orphans !== []) {
+        echo "  LOCATIONS WITHOUT PARENT\n";
+    }
+}
+printf("Delete %d items in parts of 500: %.2f s, longest transaction %.2f s\n", count($locations), $total, $longest);
+$step('  the compact collection afterwards');
+echo '  left in the compact collection: ', $mongo->count('search_index', ['path' => $area]), "\n";

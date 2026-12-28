@@ -8,8 +8,13 @@ on:
 jobs:
     measure:
         runs-on: "ubuntu-24.04"
-        timeout-minutes: 40
+        timeout-minutes: 60
+        strategy:
+            fail-fast: false
+            matrix:
+                items: [50000, 200000]
         env:
+            ITEMS: ${{ matrix.items }}
             MONGODB_URL: mongodb://127.0.0.1:27017/measure
             PG_DSN: pgsql:host=127.0.0.1;port=5433;dbname=postgres
         steps:
@@ -23,8 +28,8 @@ jobs:
 
             -   name: Start the servers
                 run: |
-                    docker run -d --name mongo -p 27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
-                    docker run -d --name pg -p 5433:5432 -e POSTGRES_PASSWORD=postgres postgres:18 -c shared_buffers=2GB
+                    docker run -d --name mongo -p 27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB 4
+                    docker run -d --name pg -p 5433:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_INITDB_ARGS=--locale=C postgres:18 -c shared_buffers=2GB
                     sleep 10
                     docker exec mongo mongosh --quiet --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] })'
                     sleep 10
