@@ -9,14 +9,18 @@ declare(strict_types=1);
 namespace Ibexa\DoctrineSchema\Database\DbPlatform;
 
 use Doctrine\DBAL\Configuration;
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\OraclePlatform;
 use Doctrine\DBAL\Schema\Identifier;
 use Doctrine\DBAL\Schema\Index;
+use Doctrine\DBAL\Schema\Name\UnquotedIdentifierFolding;
 use Doctrine\DBAL\Types\JsonType;
 use Doctrine\DBAL\Types\TextType;
 use Doctrine\DBAL\Types\Type;
 use Ibexa\DoctrineSchema\Database\Oracle\OracleMiddleware;
+use Ibexa\DoctrineSchema\Database\Oracle\OracleSchemaManager;
 
 /**
  * Oracle 19c and later.
@@ -31,6 +35,19 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
 {
     /** As long as Exponential makes these columns: in bytes, to leave room for the other columns of an index. */
     private const string INDEXED_TEXT_TYPE = 'VARCHAR2(3000 BYTE)';
+
+    /**
+     * The driver takes and gives names in lower case, as the schema has them.
+     */
+    public function __construct()
+    {
+        AbstractPlatform::__construct(UnquotedIdentifierFolding::LOWER);
+    }
+
+    public function createSchemaManager(Connection $connection): OracleSchemaManager
+    {
+        return new OracleSchemaManager($connection, $this);
+    }
 
     public function getDriverName(): string
     {
