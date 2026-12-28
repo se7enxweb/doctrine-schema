@@ -82,8 +82,11 @@ final class CollectionDefinitions
      *
      * @return mixed
      */
-    public function toStored(string $collection, string $field, $value)
-    {
+    public function toStored(
+        string $collection,
+        string $field,
+        $value
+    ) {
         $definition = $this->get($collection)['fields'][$field] ?? null;
         if ($definition === null) {
             throw new InvalidArgumentException(sprintf('The collection "%s" has no field "%s"', $collection, $field));
@@ -115,8 +118,10 @@ final class CollectionDefinitions
      *
      * @return array<string, mixed>
      */
-    public function toRow(string $collection, array $document): array
-    {
+    public function toRow(
+        string $collection,
+        array $document
+    ): array {
         $row = [];
         foreach ($this->get($collection)['fields'] as $field => $definition) {
             $row[$field] = array_key_exists($field, $document)
@@ -135,8 +140,11 @@ final class CollectionDefinitions
      *
      * @return array<int, mixed>
      */
-    public function getEquivalentValues(string $collection, string $field, $value): array
-    {
+    public function getEquivalentValues(
+        string $collection,
+        string $field,
+        $value
+    ): array {
         $stored = $this->toStored($collection, $field, $value);
         $definition = $this->get($collection)['fields'][$field];
 

@@ -24,8 +24,10 @@ final class SchemaInstaller
     /** @var CollectionDefinitions */
     private $definitions;
 
-    public function __construct(Connection $connection, CollectionDefinitions $definitions)
-    {
+    public function __construct(
+        Connection $connection,
+        CollectionDefinitions $definitions
+    ) {
         $this->connection = $connection;
         $this->definitions = $definitions;
     }
