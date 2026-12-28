@@ -1,0 +1,80 @@
+<?php
+
+/**
+ * @copyright Copyright (C) Ibexa AS. All rights reserved.
+ * @license For full copyright and license information view LICENSE file distributed with this source code.
+ */
+declare(strict_types=1);
+
+namespace Ibexa\DoctrineSchema\Driver\Sqlite;
+
+use Doctrine\DBAL\Driver\PDOSqlite\Driver as DoctrineDriver;
+use Doctrine\DBAL\Exception;
+use Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk;
+use Ibexa\DoctrineSchema\Database\Sqlite\LockFiles;
+use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
+use PDOException;
+
+/**
+ * Doctrine's SQLite driver, with connections made for several processes that save at the same time.
+ *
+ * A database in memory gets Doctrine's own connection.
+ */
+final class Driver extends DoctrineDriver
+{
+    /** @var \Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings */
+    private $settings;
+
+    /** @var \Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk */
+    private $localDisk;
+
+    public function __construct(?SqliteSettings $settings = null, ?LocalDisk $localDisk = null)
+    {
+        $this->settings = $settings ?? new SqliteSettings();
+        $this->localDisk = $localDisk ?? new LocalDisk();
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     * @param string|null $username
+     * @param string|null $password
+     * @param array<int|string, mixed> $driverOptions
+     *
+     * @return \Doctrine\DBAL\Driver\PDO\Connection
+     *
+     * @throws \Doctrine\DBAL\Exception
+     */
+    public function connect(array $params, $username = null, $password = null, array $driverOptions = [])
+    {
+        $database = isset($params['path']) ? LockFiles::resolve((string)$params['path']) : '';
+        if ($database === '') {
+            return parent::connect($params, $username, $password, $driverOptions);
+        }
+
+        $functions = $this->_userDefinedFunctions;
+        if (isset($driverOptions['userDefinedFunctions'])) {
+            $functions = array_merge($functions, $driverOptions['userDefinedFunctions']);
+            unset($driverOptions['userDefinedFunctions']);
+        }
+
+        try {
+            $connection = new Connection(
+                $this->_constructPdoDsn($params),
+                $username,
+                $password,
+                $driverOptions,
+                $database,
+                $this->settings,
+                $this->localDisk
+            );
+        } catch (PDOException $e) {
+            throw Exception::driverException($this, $e);
+        }
+
+        foreach ($functions as $name => $function) {
+            $connection->sqliteCreateFunction($name, $function['callback'], $function['numArgs']);
+        }
+
+        return $connection;
+    }
+}

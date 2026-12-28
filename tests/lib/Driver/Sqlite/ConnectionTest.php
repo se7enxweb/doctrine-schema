@@ -1,0 +1,375 @@
+<?php
+
+/**
+ * @copyright Copyright (C) Ibexa AS. All rights reserved.
+ * @license For full copyright and license information view LICENSE file distributed with this source code.
+ */
+declare(strict_types=1);
+
+namespace Ibexa\Tests\DoctrineSchema\Driver\Sqlite;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Driver\PDO\Exception as DriverException;
+use Doctrine\DBAL\Exception\DriverException as DbalDriverException;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
+use Doctrine\DBAL\Exception\ReadOnlyException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk;
+use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
+use Ibexa\DoctrineSchema\Driver\Sqlite\DbalConnection;
+use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
+use PDO;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * One process: what Doctrine relies on must still be true.
+ */
+final class ConnectionTest extends TestCase
+{
+    use TemporaryDirectoryTrait;
+
+    /** @var string */
+    private $path;
+
+    protected function setUp(): void
+    {
+        $this->path = $this->createTemporaryDirectory() . '/data.db';
+        $this->connect()->executeStatement('CREATE TABLE saved (id INTEGER PRIMARY KEY, name TEXT UNIQUE)');
+    }
+
+    public function testTheWriteLockIsTakenAtTheStart(): void
+    {
+        $connection = $this->connect();
+        $connection->beginTransaction();
+
+        $other = new PDO('sqlite:' . $this->path, null, null, [PDO::ATTR_TIMEOUT => 0, PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        try {
+            $other->exec("INSERT INTO saved (name) VALUES ('other')");
+            self::fail('The write lock was free.');
+        } catch (\PDOException $e) {
+            self::assertStringContainsString('database is locked', $e->getMessage());
+        }
+
+        $connection->commit();
+        $other->exec("INSERT INTO saved (name) VALUES ('other')");
+        self::assertSame(['other'], $this->names($connection));
+    }
+
+    public function testNestedTransactionsAreSavepoints(): void
+    {
+        $connection = $this->connect();
+        $connection->setNestTransactionsWithSavepoints(true);
+
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'outer']);
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'inner, undone']);
+        $connection->rollBack();
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'inner, kept']);
+        $connection->commit();
+        self::assertTrue($connection->getWrappedConnection()->inTransaction());
+        $connection->commit();
+        self::assertFalse($connection->getWrappedConnection()->inTransaction());
+
+        self::assertSame(['outer', 'inner, kept'], $this->names($this->connect()));
+
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'undone']);
+        $connection->rollBack();
+        self::assertSame(['outer', 'inner, kept'], $this->names($connection));
+        self::assertSame(0, $connection->getTransactionNestingLevel());
+    }
+
+    public function testATransactionGoesOnAfterAnErrorThatDoesNotEndIt(): void
+    {
+        $connection = $this->connect();
+        $connection->insert('saved', ['name' => 'a']);
+        self::assertSame('1', $connection->lastInsertId());
+
+        $connection->beginTransaction();
+        try {
+            $connection->insert('saved', ['name' => 'a']);
+            self::fail('The name is taken.');
+        } catch (UniqueConstraintViolationException $e) {
+            $connection->insert('saved', ['name' => 'b']);
+        }
+        $connection->commit();
+
+        self::assertSame(['a', 'b'], $this->names($connection));
+    }
+
+    /**
+     * SQLite can end the whole transaction itself. Nothing may be written for good after that, statement by statement.
+     */
+    public function testNothingIsWrittenAfterSqliteEndedTheTransaction(): void
+    {
+        $connection = $this->connect();
+        $connection->insert('saved', ['name' => 'a']);
+
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'b']);
+        try {
+            $connection->executeStatement("INSERT OR ROLLBACK INTO saved (name) VALUES ('a')");
+            self::fail('The name is taken.');
+        } catch (UniqueConstraintViolationException $e) {
+        }
+
+        foreach (['insert', 'commit'] as $step) {
+            try {
+                $step === 'insert' ? $connection->insert('saved', ['name' => 'c']) : $connection->commit();
+                self::fail($step . ' went through.');
+            } catch (DbalDriverException $e) {
+                self::assertStringContainsString('must be rolled back', $e->getMessage());
+            }
+        }
+
+        $connection->rollBack();
+        self::assertSame(['a'], $this->names($connection));
+
+        $connection->insert('saved', ['name' => 'd']);
+        self::assertSame(['a', 'd'], $this->names($connection));
+    }
+
+    public function testAStartThatFailsLeavesNoTransactionBehind(): void
+    {
+        $holder = new PDO('sqlite:' . $this->path);
+        $holder->exec('BEGIN IMMEDIATE');
+
+        $connection = $this->connect(new SqliteSettings(true, 'auto', '', 1, 1, 100, 100));
+        $start = microtime(true);
+        try {
+            $connection->beginTransaction();
+            self::fail('The lock was taken.');
+        } catch (LockWaitTimeoutException $e) {
+            self::assertStringContainsString('could not start within 1 s', $e->getMessage());
+        }
+        self::assertGreaterThan(0.9, microtime(true) - $start);
+        self::assertLessThan(3, microtime(true) - $start);
+        self::assertSame(0, $connection->getTransactionNestingLevel());
+
+        $holder->exec('COMMIT');
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'a']);
+        $connection->commit();
+        self::assertSame(['a'], $this->names($connection));
+    }
+
+    /**
+     * With a connection class of the project's own, Doctrine 2 goes on counting the transaction that did not start.
+     */
+    public function testAStartThatFailsRefusesWritesUntilTheRollbackWithAnotherConnectionClass(): void
+    {
+        $holder = new PDO('sqlite:' . $this->path);
+        $holder->exec('BEGIN IMMEDIATE');
+
+        $connection = new Connection(
+            ['path' => $this->path],
+            new Driver(new SqliteSettings(true, 'auto', '', 1, 1, 100, 100))
+        );
+        try {
+            $connection->beginTransaction();
+            self::fail('The lock was taken.');
+        } catch (DriverException $e) {
+        }
+
+        $holder->exec('COMMIT');
+        try {
+            $connection->insert('saved', ['name' => 'alone']);
+            self::fail('A part of the transaction was written.');
+        } catch (DbalDriverException $e) {
+        }
+
+        self::assertSame([], $this->names($connection));
+        $connection->rollBack();
+        $connection->insert('saved', ['name' => 'a']);
+        self::assertSame(['a'], $this->names($connection));
+    }
+
+    public function testACommitThatFailsGivesTheWriteLockBack(): void
+    {
+        $settings = new SqliteSettings(true, SqliteSettings::WAL_OFF, '', 1, 1, 100, 100);
+        $connection = $this->connect($settings);
+        $connection->executeStatement('PRAGMA journal_mode = DELETE');
+        $connection->insert('saved', ['name' => 'a']);
+
+        // in the older journal mode an open read holds up the COMMIT
+        $reader = new PDO('sqlite:' . $this->path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $reader->exec('BEGIN');
+        $reader->query('SELECT * FROM saved')->fetchAll();
+
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'b']);
+        try {
+            $connection->commit();
+            self::fail('The commit went through.');
+        } catch (LockWaitTimeoutException $e) {
+            $connection->rollBack();
+        }
+        self::assertSame(0, $connection->getTransactionNestingLevel());
+
+        $reader->exec('COMMIT');
+        $other = $this->connect($settings);
+        $other->beginTransaction();
+        $other->insert('saved', ['name' => 'c']);
+        $other->commit();
+        self::assertSame(['a', 'c'], $this->names($connection));
+    }
+
+    public function testASecondConnectionOfTheSameProcessIsToldAtOnce(): void
+    {
+        $first = $this->connect();
+        $second = $this->connect();
+        $first->beginTransaction();
+
+        $start = microtime(true);
+        foreach (['beginTransaction', 'insert'] as $step) {
+            try {
+                $step === 'insert' ? $second->insert('saved', ['name' => 'second']) : $second->beginTransaction();
+                self::fail($step . ' went through.');
+            } catch (LockWaitTimeoutException $e) {
+                self::assertStringContainsString('same process', $e->getMessage());
+            }
+        }
+        self::assertLessThan(1, microtime(true) - $start);
+        self::assertSame([], $this->names($second));
+
+        $first->rollBack();
+        $second->insert('saved', ['name' => 'second']);
+        self::assertSame(['second'], $this->names($first));
+    }
+
+    public function testAnUnfinishedReadIsNamedAsTheReason(): void
+    {
+        $connection = $this->connect();
+        $connection->insert('saved', ['name' => 'a']);
+        $connection->insert('saved', ['name' => 'b']);
+        $result = $connection->executeQuery('SELECT name FROM saved');
+        $result->fetchOne();
+        $this->connect()->insert('saved', ['name' => 'c']);
+
+        $start = microtime(true);
+        try {
+            $connection->beginTransaction();
+            self::fail('The transaction started on old data.');
+        } catch (LockWaitTimeoutException $e) {
+            self::assertStringContainsString('has not finished reading', $e->getMessage());
+        }
+        self::assertLessThan(1, microtime(true) - $start);
+
+        $result->free();
+        $connection->beginTransaction();
+        $connection->commit();
+    }
+
+    public function testTransactionsBegunBySql(): void
+    {
+        $connection = $this->connect();
+        $connection->executeStatement('BEGIN');
+        $connection->insert('saved', ['name' => 'a']);
+        self::assertTrue($connection->getWrappedConnection()->inTransaction());
+        $connection->executeStatement('ROLLBACK');
+        self::assertSame([], $this->names($connection));
+
+        $connection->executeStatement('BEGIN IMMEDIATE');
+        $connection->insert('saved', ['name' => 'b']);
+        $connection->executeStatement('COMMIT');
+        self::assertFalse($connection->getWrappedConnection()->inTransaction());
+
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'c']);
+        $connection->commit();
+        self::assertSame(['b', 'c'], $this->names($connection));
+    }
+
+    public function testAnExistingDatabaseIsChangedToWalOnALocalDiskOnly(): void
+    {
+        $mountInfo = dirname($this->path) . '/mountinfo';
+        $modes = [];
+        foreach (['nfs4' => 'auto', 'ext4' => 'off', 'fuse.x' => 'auto', 'xfs' => 'auto'] as $fileSystem => $wal) {
+            file_put_contents($mountInfo, "1 1 0:1 / / rw - $fileSystem x rw\n");
+            $driver = new Driver(new SqliteSettings(true, $wal), new LocalDisk($mountInfo));
+            $connection = new DbalConnection(['path' => $this->path], $driver);
+            $modes[$fileSystem] = $connection->fetchOne('PRAGMA journal_mode');
+            $connection->close();
+        }
+
+        self::assertSame(['nfs4' => 'delete', 'ext4' => 'delete', 'fuse.x' => 'delete', 'xfs' => 'wal'], $modes);
+        self::assertSame('wal', (new PDO('sqlite:' . $this->path))->query('PRAGMA journal_mode')->fetchColumn());
+    }
+
+    public function testAnEmptyDatabaseIsLeftAlone(): void
+    {
+        $path = dirname($this->path) . '/new.db';
+        (new DbalConnection(['path' => $path], new Driver(new SqliteSettings(true, 'on'))))->fetchOne('SELECT 1');
+
+        self::assertSame(0, filesize($path));
+    }
+
+    public function testAReadOnlyDatabaseCanBeReadInATransaction(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('For root no file is read-only.');
+        }
+
+        $settings = new SqliteSettings(true, SqliteSettings::WAL_OFF);
+        $this->connect($settings)->insert('saved', ['name' => 'a']);
+        chmod($this->path, 0444);
+
+        $connection = $this->connect($settings);
+        $connection->beginTransaction();
+        self::assertSame(['a'], $this->names($connection));
+        try {
+            $connection->insert('saved', ['name' => 'b']);
+            self::fail('The file is read-only.');
+        } catch (ReadOnlyException $e) {
+            $connection->rollBack();
+        }
+        self::assertSame(['a'], $this->names($connection));
+    }
+
+    public function testWaitingTimes(): void
+    {
+        self::assertSame('30000', (string)$this->connect()->fetchOne('PRAGMA busy_timeout'));
+
+        $connection = new DbalConnection(
+            ['path' => $this->path, 'driverOptions' => [PDO::ATTR_TIMEOUT => 7]],
+            new Driver()
+        );
+        self::assertSame('7000', (string)$connection->fetchOne('PRAGMA busy_timeout'));
+        $connection->beginTransaction();
+        $connection->commit();
+        self::assertSame('7000', (string)$connection->fetchOne('PRAGMA busy_timeout'));
+    }
+
+    public function testAClosedConnectionIsFreed(): void
+    {
+        $connection = $this->connect();
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'a']);
+        $connection->close();
+
+        // the lock is free although nobody has rolled back, and nothing was kept
+        $other = $this->connect();
+        $other->beginTransaction();
+        self::assertSame([], $this->names($other));
+        $other->commit();
+    }
+
+    private function connect(?SqliteSettings $settings = null): DbalConnection
+    {
+        // the runners' disk is a container's overlay on some machines: "auto" is tested on its own
+        return new DbalConnection(
+            ['path' => $this->path],
+            new Driver($settings ?? new SqliteSettings(true, SqliteSettings::WAL_ON))
+        );
+    }
+
+    /**
+     * @return string[]
+     */
+    private function names(Connection $connection): array
+    {
+        return $connection->fetchFirstColumn('SELECT name FROM saved ORDER BY id');
+    }
+}
