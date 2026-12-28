@@ -15,7 +15,7 @@ use Psr\Log\NullLogger;
 
 /**
  * Opens lost connections again, repeats single statements after a deadlock and logs slow statements, for every
- * database. Inside a transaction nothing is repeated: the database has taken back what came before.
+ * database, as far as a project has switched that on. Inside a transaction nothing is repeated: the database has taken back what came before.
  *
  * @internal
  */
@@ -31,6 +31,7 @@ final readonly class ResilienceMiddleware implements Middleware
 
     public function wrap(Driver $driver): Driver
     {
-        return new ResilientDriver($driver, $this->options, $this->logger);
+        // switched off, the driver stays exactly as it is
+        return $this->options->isEnabled() ? new ResilientDriver($driver, $this->options, $this->logger) : $driver;
     }
 }

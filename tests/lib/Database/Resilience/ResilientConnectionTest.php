@@ -16,6 +16,7 @@ use Doctrine\DBAL\Driver\Exception;
 use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\ParameterType;
+use Ibexa\Bundle\DoctrineSchema\DependencyInjection\DoctrineSchemaExtension;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceOptions;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection;
@@ -25,6 +26,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Stringable;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 #[CoversClass(ResilienceMiddleware::class)]
 #[CoversClass(ResilientDriver::class)]
@@ -80,7 +82,7 @@ final class ResilientConnectionTest extends TestCase
         $lost = $this->createConnection([self::GONE_AWAY]);
         $new = $this->createConnection([null]);
 
-        $connection = $this->connect([$lost, $new], new ResilienceOptions(idleCheckAfter: 0.0));
+        $connection = $this->connect([$lost, $new], new ResilienceOptions(reconnect: true, idleCheckAfter: 0.0));
         $connection->exec('INSERT INTO t (id) VALUES (1)');
 
         self::assertSame(2, $this->connections);
@@ -186,12 +188,48 @@ final class ResilientConnectionTest extends TestCase
         self::assertStringNotContainsString('somebody', (string)json_encode($logger->contexts));
     }
 
+    public function testSwitchedOffTheDriverStaysAsItIs(): void
+    {
+        $driver = self::createStub(Driver::class);
+
+        self::assertSame($driver, (new ResilienceMiddleware())->wrap($driver));
+        self::assertSame($driver, (new ResilienceMiddleware(new ResilienceOptions(idleCheckAfter: 0.0)))->wrap($driver));
+    }
+
+    public function testNothingIsRepeatedWhenOnlySlowStatementsAreLogged(): void
+    {
+        foreach ([self::DEADLOCK, self::GONE_AWAY] as $code) {
+            // the connection has one answer only: a check before the statement or a second try would fail
+            $connection = $this->connect(
+                [$this->createConnection([$code])],
+                new ResilienceOptions(slowQueryThreshold: 10_000, idleCheckAfter: 0.0)
+            );
+
+            try {
+                $connection->query('SELECT id FROM t');
+                self::fail('The error has to reach the caller.');
+            } catch (Exception $exception) {
+                self::assertSame($code, $exception->getCode());
+            }
+        }
+    }
+
+    public function testBundleSwitchesEverythingOffByDefault(): void
+    {
+        $container = new ContainerBuilder();
+        (new DoctrineSchemaExtension())->load([], $container);
+
+        self::assertFalse($container->getParameter('ibexa.database.connection.reconnect'));
+        self::assertSame(0, $container->getParameter('ibexa.database.connection.deadlock_retries'));
+        self::assertSame(0, $container->getParameter('ibexa.database.connection.slow_query_threshold'));
+    }
+
     /**
      * @param list<Connection> $connections
      */
     private function connect(
         array $connections,
-        ResilienceOptions $options = new ResilienceOptions(deadlockRetryWait: 0),
+        ResilienceOptions $options = new ResilienceOptions(true, 3, 0),
         ?AbstractLogger $logger = null
     ): Connection {
         $this->connections = 0;

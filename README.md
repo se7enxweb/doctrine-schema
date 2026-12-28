@@ -166,6 +166,39 @@ The setting is not kept in the file. Exponential on the same database goes on as
 deletes such rows. Switch the check off while a migration changes tables: Doctrine rebuilds a changed table, and SQLite
 then deletes the rows that refer to it.
 
+## Lost connections, deadlocks and slow statements
+
+Three helpers for a connection to any database. All of them are off by default: without the settings below, nothing
+changes, no statement is added and none is repeated.
+
+| Setting | Default | Recommended | What it does |
+|---|---|---|---|
+| `reconnect` | `false` | `true`, after reading the risk below | Opens a lost connection again and repeats the `SELECT` that failed, once. A connection without a statement for 5 seconds is checked with `SELECT 1` before the next one. |
+| `deadlock_retries` | `0` | `3` | How often a single statement is sent again after the database chose it as the victim of a deadlock. The database has taken it back completely, so it is never applied twice. |
+| `deadlock_retry_wait` | `50` | `50` | Milliseconds between two tries. |
+| `slow_query_threshold` | `0` | `1000` while looking for slow statements | Logs statements that take this many milliseconds or more, to the channel `doctrine` and without their values. `0` logs none. |
+
+To switch them on:
+
+```yaml
+ibexa_doctrine_schema:
+    connection:
+        reconnect: true
+        deadlock_retries: 3
+        deadlock_retry_wait: 50
+        slow_query_threshold: 1000
+```
+
+**What is never repeated**
+
+- Anything inside a transaction. The database has taken back what came before, so the error goes to the caller.
+- A write after a lost connection. Nobody can know whether it arrived, so the error goes to the caller.
+
+**The risk of `reconnect`.** The new connection starts empty. What the project had set on the old one is gone: session
+variables and other `SET` commands, temporary tables, and locks taken with `GET_LOCK` or `pg_advisory_lock`. The next
+statement runs without them, and only a notice in the log says that the connection was opened again. Leave `reconnect`
+off when the project relies on any of these outside a transaction.
+
 ## COPYRIGHT
 Copyright (C) 1999-2025 Ibexa AS (formerly eZ Systems AS). All rights reserved.
 
