@@ -26,6 +26,13 @@ services:
     Ibexa\DoctrineSchema\Database\DbPlatform\:
         resource: '../../../lib/Database/DbPlatform/*'
 
+    # Lets the address of a connection be one of MongoDB; other addresses go to DoctrineBundle unchanged
+    Ibexa\DoctrineSchema\Database\MongoDb\MongoDbConnectionFactory:
+        decorates: doctrine.dbal.connection_factory
+        decoration_on_invalid: ignore
+        arguments:
+            $innerFactory: '@.inner'
+
     Ibexa\DoctrineSchema\Builder\SchemaBuilder:
         arguments:
             $eventDispatcher: '@event_dispatcher'
