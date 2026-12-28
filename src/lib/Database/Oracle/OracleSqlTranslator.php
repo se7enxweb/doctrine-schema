@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Ibexa\DoctrineSchema\Database\Oracle;
 
 use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\OracleCapabilities;
+use Ibexa\DoctrineSchema\Database\Sql\SqlTokenizer;
 
 /**
  * Turns the SQL the repository writes for every database into SQL Oracle takes.
@@ -25,19 +26,6 @@ use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\OracleCapabilities;
  */
 final class OracleSqlTranslator
 {
-    private const string TOKENS = <<<'REGEX'
-        ~
-          (?<space>\s+|--[^\r\n]*|/\*.*?\*/)
-        | (?<text>[nN]?'(?:[^']++|'')*+')
-        | (?<quoted>"[^"]*"|`[^`]*`)
-        | (?<named>:[A-Za-z_][A-Za-z0-9_]*)
-        | (?<positional>\?)
-        | (?<number>\d+(?:\.\d+)?)
-        | (?<word>[A-Za-z_\x80-\xff][\w$\#\x80-\xff]*)
-        | (?<operator><>|!=|<=|>=|\|\||.)
-        ~xs
-        REGEX;
-
     /**
      * Reserved words that are no part of the SQL the repository writes, so they can only be names.
      */
@@ -70,6 +58,8 @@ final class OracleSqlTranslator
     /** @var array<string, OracleSql> */
     private array $cache = [];
 
+    private readonly SqlTokenizer $tokenizer;
+
     /** @var array<string, true> */
     private readonly array $reservedNames;
 
@@ -82,6 +72,7 @@ final class OracleSqlTranslator
     public function __construct(
         private readonly array $renamedColumns = OracleCapabilities::EXPONENTIAL_COLUMN_NAMES
     ) {
+        $this->tokenizer = new SqlTokenizer();
         $this->reservedNames = array_fill_keys(self::RESERVED_NAMES, true);
         $this->reservedWords = array_fill_keys(self::RESERVED_WORDS, true);
     }
@@ -105,7 +96,7 @@ final class OracleSqlTranslator
             return new OracleSql([$sql]);
         }
 
-        $tokens = $this->tokenize(rtrim($sql, "; \t\r\n"));
+        $tokens = $this->tokenizer->tokenize(rtrim($sql, "; \t\r\n"));
         $first = '';
         foreach ($tokens as [$type, $text]) {
             if ($type === 'word') {
@@ -129,27 +120,6 @@ final class OracleSqlTranslator
             $insertTable,
             $isData && preg_match('/\b(?:USER|ALL)_[A-Z]+(?:_[A-Z]+)*\b/', $sql) === 1,
         );
-    }
-
-    /**
-     * @return list<array{string, string}> type and text of each token
-     */
-    private function tokenize(string $sql): array
-    {
-        $tokens = [];
-        $offset = 0;
-        $length = strlen($sql);
-        while ($offset < $length && preg_match(self::TOKENS, $sql, $match, PREG_UNMATCHED_AS_NULL, $offset) === 1) {
-            foreach (['space', 'text', 'quoted', 'named', 'positional', 'number', 'word', 'operator'] as $type) {
-                if ($match[$type] !== null) {
-                    $tokens[] = [$type, $match[$type]];
-                    break;
-                }
-            }
-            $offset += strlen($match[0]);
-        }
-
-        return $tokens;
     }
 
     /**
