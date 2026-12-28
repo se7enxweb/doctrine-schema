@@ -16,6 +16,7 @@ use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionConflictException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionsNotSupportedException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Throwable;
 
 #[CoversClass(Connection::class)]
 final class ConnectionTest extends BaseMongoDbTestCase
@@ -237,6 +238,49 @@ final class ConnectionTest extends BaseMongoDbTestCase
         $this->expectException(TransactionsNotSupportedException::class);
         $this->expectExceptionMessage('replica set');
         $single->beginTransaction();
+    }
+
+    public function testForkedProcessHasAConnectionOfItsOwn(): void
+    {
+        if (!function_exists('pcntl_fork') || !function_exists('pcntl_exec')) {
+            self::markTestSkipped('Needs the PHP extension pcntl');
+        }
+        $this->connection->insertMany('ezsection', [['id' => 1], ['id' => 2]]);
+        $this->connection->beginTransaction();
+        $this->connection->insert('ezsection', ['id' => 3]);
+
+        $processId = pcntl_fork();
+        if ($processId === 0) {
+            try {
+                // The transaction belongs to the parent, so what it wrote is not seen here
+                $isRight = !$this->connection->isTransactionActive()
+                    && $this->connection->count('ezsection') === 2
+                    && $this->readsTheSameEveryTime(1);
+            } catch (Throwable $e) {
+                $isRight = false;
+            }
+            // Another program takes over, so nothing of this test run goes on in this process
+            pcntl_exec('/bin/sh', ['-c', $isRight ? 'exit 0' : 'exit 1']);
+        }
+
+        $isRight = $this->readsTheSameEveryTime(2);
+        pcntl_waitpid($processId, $status);
+        self::assertTrue($isRight, 'The parent gets the answers to its own questions');
+        self::assertSame(0, pcntl_wexitstatus($status), 'The new process gets the answers to its own questions');
+
+        $this->connection->commit();
+        self::assertSame(3, $this->connection->count('ezsection'));
+    }
+
+    private function readsTheSameEveryTime(int $id): bool
+    {
+        for ($i = 0; $i < 300; ++$i) {
+            if ($this->connection->find('ezsection', ['id' => $id]) !== [['id' => $id]]) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function assertCommitIsRefused(): void

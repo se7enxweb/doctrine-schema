@@ -50,6 +50,9 @@ final class Connection
     /** @var Manager|null */
     private $manager;
 
+    /** @var int|null the process that opened the connection */
+    private $processId;
+
     /** @var Session|null */
     private $session;
 
@@ -340,11 +343,14 @@ final class Connection
 
     public function isTransactionActive(): bool
     {
+        $this->leaveParentProcess();
+
         return $this->transactionLevel > 0;
     }
 
     public function beginTransaction(): void
     {
+        $this->leaveParentProcess();
         if ($this->transactionLevel === 0) {
             if (!$this->supportsTransactions()) {
                 throw TransactionsNotSupportedException::create();
@@ -372,6 +378,7 @@ final class Connection
 
     public function commit(): void
     {
+        $this->leaveParentProcess();
         if ($this->transactionLevel === 0) {
             throw new MongoDbException('There is no active transaction');
         }
@@ -400,6 +407,7 @@ final class Connection
 
     public function rollBack(): void
     {
+        $this->leaveParentProcess();
         if ($this->transactionLevel === 0) {
             throw new MongoDbException('There is no active transaction');
         }
@@ -481,6 +489,7 @@ final class Connection
      */
     private function guard(callable $operation)
     {
+        $this->leaveParentProcess();
         try {
             return $operation();
         } catch (DriverException $e) {
@@ -564,13 +573,33 @@ final class Connection
 
     private function getManager(): Manager
     {
+        $this->leaveParentProcess();
         if ($this->manager === null) {
             if (!extension_loaded('mongodb')) {
                 throw new MongoDbException('MongoDB as the database needs the PHP extension mongodb');
             }
-            $this->manager = new Manager($this->settings->getUri());
+            $this->manager = $this->processId === null
+                ? new Manager($this->settings->getUri())
+                : new Manager($this->settings->getUri(), [], ['disableClientPersistence' => true]);
+            $this->processId = getmypid() ?: 0;
         }
 
         return $this->manager;
+    }
+
+    /**
+     * A forked process must not go on with the connection of its parent: both would read from the same socket and get
+     * the answers of the other. The transaction stays with the parent, too.
+     */
+    private function leaveParentProcess(): void
+    {
+        if ($this->manager === null || $this->processId === (getmypid() ?: 0)) {
+            return;
+        }
+
+        $this->manager = null;
+        $this->session = null;
+        $this->transactionLevel = 0;
+        $this->rollbackOnly = false;
     }
 }

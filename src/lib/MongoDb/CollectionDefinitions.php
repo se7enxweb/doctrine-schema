@@ -22,11 +22,11 @@ final class CollectionDefinitions
     public const TYPE_FLOAT = 'float';
     public const TYPE_TEXT = 'text';
 
-    /** @var array<string, array{counter: string|null, fields: array<string, array{string, mixed}>, indexes: array<string, array{string[], bool}>}> */
+    /** @var array<string, array{counter: string|null, fields: array<string, array{0: string, 1: mixed, 2?: bool}>, indexes: array<string, array{string[], bool}>}> */
     private $collections;
 
     /**
-     * @param array<string, array{counter: string|null, fields: array<string, array{string, mixed}>, indexes: array<string, array{string[], bool}>}> $additionalCollections
+     * @param array<string, array{counter: string|null, fields: array<string, array{0: string, 1: mixed, 2?: bool}>, indexes: array<string, array{string[], bool}>}> $additionalCollections
      */
     public function __construct(array $additionalCollections = [])
     {
@@ -100,6 +100,18 @@ final class CollectionDefinitions
         }
 
         return $defaults;
+    }
+
+    /**
+     * False for a field that is declared NOT NULL in SQL.
+     */
+    public function allowsNull(
+        string $collection,
+        string $field
+    ): bool {
+        $definition = $this->get($collection)['fields'][$field] ?? null;
+
+        return $definition === null || $definition[1] === null || ($definition[2] ?? false);
     }
 
     /**
@@ -192,7 +204,7 @@ final class CollectionDefinitions
     }
 
     /**
-     * @return array{counter: string|null, fields: array<string, array{string, mixed}>, indexes: array<string, array{string[], bool}>}
+     * @return array{counter: string|null, fields: array<string, array{0: string, 1: mixed, 2?: bool}>, indexes: array<string, array{string[], bool}>}
      */
     private function get(string $collection): array
     {
