@@ -8,24 +8,14 @@ declare(strict_types=1);
 
 namespace Ibexa\Tests\DoctrineSchema\MongoDb;
 
-use Ibexa\DoctrineSchema\MongoDb\Connection;
-use Ibexa\DoctrineSchema\MongoDb\ConnectionSettings;
 use Ibexa\DoctrineSchema\MongoDb\Exception\MongoDbException;
 use Ibexa\DoctrineSchema\MongoDb\StructureVersion;
-use PHPUnit\Framework\TestCase;
 
-final class StructureVersionTest extends TestCase
+final class StructureVersionTest extends BaseMongoDbTestCase
 {
-    /** @var \Ibexa\DoctrineSchema\MongoDb\Connection */
-    private $connection;
-
     protected function setUp(): void
     {
-        $url = getenv('MONGODB_URL');
-        if (!is_string($url) || $url === '') {
-            self::markTestSkipped('The environment variable MONGODB_URL names no server');
-        }
-        $this->connection = new Connection(ConnectionSettings::fromUrl($url));
+        parent::setUp();
         $this->connection->delete(StructureVersion::COLLECTION, []);
     }
 

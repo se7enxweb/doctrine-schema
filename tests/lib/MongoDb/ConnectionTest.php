@@ -245,6 +245,7 @@ final class ConnectionTest extends BaseMongoDbTestCase
         if (!function_exists('pcntl_fork') || !function_exists('pcntl_exec')) {
             self::markTestSkipped('Needs the PHP extension pcntl');
         }
+        $this->connection->delete('ezsection', []);
         $this->connection->insertMany('ezsection', [['id' => 1], ['id' => 2]]);
         $this->connection->beginTransaction();
         $this->connection->insert('ezsection', ['id' => 3]);
