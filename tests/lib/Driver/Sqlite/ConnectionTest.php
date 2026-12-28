@@ -16,6 +16,7 @@ use Doctrine\DBAL\Exception\ReadOnlyException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
+use Ibexa\DoctrineSchema\Database\Sqlite\WriterGate;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Connection as SqliteConnection;
 use Ibexa\DoctrineSchema\Driver\Sqlite\DbalConnection;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
@@ -382,6 +383,112 @@ final class ConnectionTest extends TestCase
             $connection->rollBack();
         }
         self::assertSame(['a'], $this->names($connection));
+    }
+
+    /**
+     * @dataProvider provideLockDirectories
+     */
+    public function testTheFilesBesideTheDatabaseGetItsRights(string $lockDirectory): void
+    {
+        $lockDirectory = $lockDirectory !== '' ? dirname($this->path) . $lockDirectory : '';
+        chmod($this->path, 0664);
+        foreach (glob($this->path . '.writer-*') ?: [] as $file) {
+            unlink($file);
+        }
+
+        $before = umask(0077);
+        try {
+            $connection = $this->connect(new SqliteSettings(true, SqliteSettings::WAL_ON, $lockDirectory));
+            $connection->beginTransaction();
+            $connection->insert('saved', ['name' => 'a']);
+            self::assertSame(0077, umask(), 'The umask is as before.');
+        } finally {
+            umask($before);
+        }
+
+        $files = array_merge(
+            [$this->path . '-wal', $this->path . '-shm'],
+            glob(($lockDirectory !== '' ? $lockDirectory . '/*' : $this->path) . '.writer-*') ?: []
+        );
+        self::assertCount(4, $files);
+        foreach ($files as $file) {
+            self::assertSame(0664, fileperms($file) & 0777, $file);
+        }
+        if ($lockDirectory !== '') {
+            self::assertSame(0775, fileperms($lockDirectory) & 0777);
+        }
+        $connection->rollBack();
+    }
+
+    /**
+     * A command run by root must not shut out the web server.
+     *
+     * @group root
+     *
+     * @dataProvider provideLockDirectories
+     */
+    public function testWhatRootCreatesBelongsToTheOwnerOfTheDatabase(string $lockDirectory): void
+    {
+        if (!function_exists('posix_geteuid') || posix_geteuid() !== 0) {
+            self::markTestSkipped('Only root can give files away.');
+        }
+
+        $user = 65534;
+        $lockDirectory = $lockDirectory !== '' ? dirname($this->path) . $lockDirectory : '';
+        foreach (glob($this->path . '.writer-*') ?: [] as $file) {
+            unlink($file);
+        }
+        chmod(dirname($this->path), 0755);
+        chown(dirname($this->path), $user);
+        chown($this->path, $user);
+        chgrp($this->path, $user);
+        chmod($this->path, 0600);
+
+        $before = umask(0077);
+        try {
+            $settings = new SqliteSettings(true, SqliteSettings::WAL_ON, $lockDirectory, 1, 1, 100, 100);
+            $connection = $this->connect($settings);
+            $connection->beginTransaction();
+            $connection->insert('saved', ['name' => 'root']);
+        } finally {
+            umask($before);
+        }
+
+        $files = array_merge(
+            [$this->path . '-wal', $this->path . '-shm'],
+            glob(($lockDirectory !== '' ? $lockDirectory . '/*' : $this->path) . '.writer-*') ?: []
+        );
+        self::assertCount(4, $files);
+        foreach ($files as $file) {
+            self::assertSame([$user, $user, 0600], [fileowner($file), filegroup($file), fileperms($file) & 0777], $file);
+        }
+        $connection->commit();
+        $connection->close();
+
+        // now as the web server's user
+        self::assertTrue(posix_seteuid($user));
+        try {
+            $gate = new WriterGate($this->path, $lockDirectory);
+            self::assertTrue($gate->acquire(microtime(true)));
+            self::assertTrue($gate->isHeld(), 'The user stands in the same queue.');
+            $gate->release();
+
+            $web = $this->connect($settings);
+            $web->insert('saved', ['name' => 'web']);
+            self::assertSame(['root', 'web'], $this->names($web));
+            $web->close();
+        } finally {
+            posix_seteuid(0);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideLockDirectories(): iterable
+    {
+        yield 'beside the database' => [''];
+        yield 'in a directory of their own' => ['/var/locks'];
     }
 
     public function testWaitingTimes(): void
