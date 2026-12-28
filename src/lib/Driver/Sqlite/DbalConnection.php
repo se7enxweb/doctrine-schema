@@ -15,8 +15,9 @@ use Doctrine\DBAL\Exception;
 /**
  * Doctrine's connection, for a driver whose transactions can fail to start.
  *
- * Doctrine 2 counts a transaction before the driver has begun it, and does not take it back when that fails: the next
- * transaction would only be a savepoint of one that does not exist.
+ * A nested transaction is a savepoint. When that is the first statement, the outer transaction starts with it, and can
+ * fail to. Doctrine 2 has counted the nested one by then and does not take it back; its owner, who never got it, would
+ * not roll it back either.
  *
  * @internal
  */
@@ -25,7 +26,7 @@ final class DbalConnection extends Connection
     /**
      * @return bool
      *
-     * @throws Exception a LockWaitTimeoutException when other writers were busy all the time
+     * @throws Exception a LockWaitTimeoutException when a savepoint had to start the transaction and could not
      */
     public function beginTransaction()
     {
@@ -33,7 +34,7 @@ final class DbalConnection extends Connection
         try {
             return parent::beginTransaction();
         } catch (DriverException $e) {
-            if ($level === 0 && $this->getTransactionNestingLevel() === 1) {
+            if ($this->getTransactionNestingLevel() > $level) {
                 parent::rollBack();
             }
 

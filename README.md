@@ -104,6 +104,9 @@ its first write. When another process has written in the meantime, SQLite refuse
 **What the driver does**
 
 - The outermost transaction starts with `BEGIN IMMEDIATE`: it waits for its turn at the start, before anything is read.
+  The driver sends it together with the first statement of the transaction. A transaction that has not done anything yet
+  holds up nobody, and one that ends without a statement never reaches the database. The error after the waiting time
+  therefore comes from the first statement, not from `beginTransaction()`.
 - The writers of one server stand in a queue, by two small files beside the database (`<database>.writer-lock` and
   `<database>.writer-queue`). Exponential uses the same two files, so both can work on one database. A process that dies
   leaves the queue by itself. SQLite's own locks still decide; the files only keep the order.
@@ -142,7 +145,8 @@ nobody else uses the database.
   an error. Nothing is lost silently, and the Platform itself is not affected. Later versions stand in the same queue.
 - Two connections of one process cannot both write: one waits for the other, which cannot go on. The driver reports that
   at once instead of waiting.
-- A transaction holds up all other writers until it ends. Keep slow work, for example a call to another server, outside.
+- From its first statement on, even one that only reads, a transaction holds up all other writers until it ends. Keep
+  slow work, for example a call to another server or a question to the user, outside.
 
 ### Lock files of another user
 

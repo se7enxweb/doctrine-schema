@@ -32,6 +32,9 @@ use const PHP_VERSION_ID;
  * timeout is. This connection starts with BEGIN IMMEDIATE: it waits at the start, where nothing is lost, and what has
  * started can be written to the end.
  *
+ * The BEGIN IMMEDIATE is sent with the first statement of the transaction, whether that reads or writes. Until then the
+ * transaction does not hold up anybody. It must not wait for the first write: what was read before could be out of date.
+ *
  * BEGIN, COMMIT and ROLLBACK are sent as SQL because PDO before PHP 8.4 only knows the transactions it began itself.
  * Doctrine calls beginTransaction() for the outermost level only; the levels within are savepoints, which pass through.
  */
@@ -76,6 +79,9 @@ final class Connection extends DoctrineConnection
 
     /** @var bool whether a transaction of beginTransaction() is open */
     private $active = false;
+
+    /** @var bool whether that transaction has not had a statement yet, so that SQLite does not know of it */
+    private $pending = false;
 
     /** @var string|null the savepoint that opened a transaction outside beginTransaction(), '' for a BEGIN sent as SQL */
     private $openedBySql;
@@ -124,7 +130,7 @@ final class Connection extends DoctrineConnection
     public function __destruct()
     {
         // A forked child has a copy of this object; the transaction belongs to the parent
-        if ($this->active && $this->pid === getmypid()) {
+        if ($this->active && !$this->pending && $this->pid === getmypid()) {
             try {
                 PDO::exec('ROLLBACK');
             } catch (PDOException $e) {
@@ -182,17 +188,8 @@ final class Connection extends DoctrineConnection
         }
 
         $this->aborted = null;
-        try {
-            $this->start();
-        } catch (PDOException $e) {
-            // Doctrine counts the transaction before it has begun: what follows must not be written piece by piece
-            $this->aborted = $e->getMessage();
-            $this->gate->release();
-
-            throw $e;
-        }
-
         $this->active = true;
+        $this->pending = true;
 
         return true;
     }
@@ -209,6 +206,12 @@ final class Connection extends DoctrineConnection
 
         if (!$this->active) {
             throw self::failure('There is no active transaction', 0);
+        }
+
+        if ($this->pending) {
+            $this->active = $this->pending = false;
+
+            return true;
         }
 
         try {
@@ -243,6 +246,12 @@ final class Connection extends DoctrineConnection
 
         if (!$this->active) {
             throw self::failure('There is no active transaction', 0);
+        }
+
+        if ($this->pending) {
+            $this->active = $this->pending = false;
+
+            return true;
         }
 
         $this->end();
@@ -291,6 +300,10 @@ final class Connection extends DoctrineConnection
             throw $this->abortedFailure();
         }
 
+        if ($this->pending) {
+            $this->startPending();
+        }
+
         if ($kind === StatementKind::WRITE && !$this->inTransaction()) {
             return $this->runSingleWrite($execute);
         }
@@ -306,6 +319,24 @@ final class Connection extends DoctrineConnection
         $this->noticeTransactionSql($kind, $sql);
 
         return $result;
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function startPending(): void
+    {
+        $this->pending = false;
+        try {
+            $this->start();
+        } catch (PDOException $e) {
+            // For Doctrine the transaction is open: what follows must not be written piece by piece
+            $this->active = false;
+            $this->aborted = $e->getMessage();
+            $this->gate->release();
+
+            throw $e;
+        }
     }
 
     private function start(): void
