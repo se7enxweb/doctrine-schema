@@ -86,6 +86,9 @@ jobs:
             - name: Run test suite on SQLite
               run: composer run-script --timeout=600 test
 
+            - name: Run the tests of what root creates
+              run: sudo "$(command -v php)" vendor/bin/phpunit -c phpunit.xml --group root --fail-on-skipped
+
     exponential-tests:
         name: One SQLite file with Exponential
         runs-on: "ubuntu-26.04"

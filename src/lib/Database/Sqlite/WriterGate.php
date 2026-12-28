@@ -211,7 +211,12 @@ final class WriterGate
         $this->pid = $pid;
         $this->held = false;
         if ($this->database !== '' && $this->lockDirectory !== '' && !is_dir($this->lockDirectory)) {
-            @mkdir($this->lockDirectory, 0775, true);
+            $created = self::withUmask(0002, function (): bool {
+                return @mkdir($this->lockDirectory, 0775, true);
+            });
+            if ($created) {
+                $this->giveToOwnerOfDatabase($this->lockDirectory);
+            }
         }
 
         $this->gate = $this->openFile(LockFiles::GATE);
@@ -229,8 +234,72 @@ final class WriterGate
         }
 
         // Reading is enough to lock, so a file another user created works as well
-        $file = @fopen($path, 'c') ?: @fopen($path, 'r');
+        $file = $this->createFile($path) ?: @fopen($path, 'c') ?: @fopen($path, 'r');
 
         return $file ?: null;
+    }
+
+    /**
+     * Creates a lock file that every user of the database can use, with the database's owner and rights. A command run
+     * by root, or with a strict umask, would otherwise shut the web server out of the queue. SQLite does the same for
+     * its "-wal" and "-shm" files.
+     *
+     * @return resource|false false when the file is there already or cannot be created
+     */
+    private function createFile(string $path)
+    {
+        clearstatcache(true, $this->database);
+        $rights = @fileperms($this->database);
+        if ($rights === false || file_exists($path)) {
+            return false;
+        }
+
+        // "x" never opens a link someone else has put there, and the rights are right from the start
+        $file = self::withUmask(0777 & ~$rights, static function () use ($path) {
+            return @fopen($path, 'x');
+        });
+        if ($file !== false) {
+            $this->giveToOwnerOfDatabase($path);
+        }
+
+        return $file;
+    }
+
+    private function giveToOwnerOfDatabase(string $path): void
+    {
+        $owner = @fileowner($this->database);
+        $group = @filegroup($this->database);
+        if ($owner === false || $group === false || !function_exists('lchown')) {
+            return;
+        }
+
+        if ($group !== @filegroup($path)) {
+            @lchgrp($path, $group);
+        }
+
+        // only root may do this
+        if ($owner !== @fileowner($path)) {
+            @lchown($path, $owner);
+        }
+    }
+
+    /**
+     * @return mixed what $action returns
+     */
+    private static function withUmask(
+        int $umask,
+        callable $action
+    ) {
+        if (PHP_ZTS) {
+            // The umask belongs to the process, so it would change for the other threads as well
+            return $action();
+        }
+
+        $before = umask($umask);
+        try {
+            return $action();
+        } finally {
+            umask($before);
+        }
     }
 }
