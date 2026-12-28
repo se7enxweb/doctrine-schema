@@ -32,8 +32,8 @@ final class IdGenerator
     /** @var Connection */
     private $connection;
 
-    /** @var array<string, bool> */
-    private $checkedCounters = [];
+    /** @var array<string, int> the lowest value each counter is known to have */
+    private $knownValues = [];
 
     public function __construct(Connection $connection)
     {
@@ -60,9 +60,8 @@ final class IdGenerator
         }
 
         $counter = $this->getCounterName($collection, $field);
-        if (!isset($this->checkedCounters[$counter])) {
-            $this->raiseToHighestId($counter, $collection, $field);
-            $this->checkedCounters[$counter] = true;
+        if (!isset($this->knownValues[$counter])) {
+            $this->raise($counter, $this->getHighestId($collection, $field));
         }
 
         $result = $this->connection->runOutsideTransaction(
@@ -80,7 +79,23 @@ final class IdGenerator
             throw new MongoDbException(sprintf('The counter "%s" gave no new id', $counter));
         }
 
+        $this->knownValues[$counter] = (int)$last;
+
         return range((int)$last - $number + 1, (int)$last);
+    }
+
+    /**
+     * Tells the counter about an id that was chosen elsewhere, so it is never given out again.
+     */
+    public function notice(
+        string $collection,
+        string $field,
+        int $id
+    ): void {
+        $counter = $this->getCounterName($collection, $field);
+        if ($id > ($this->knownValues[$counter] ?? PHP_INT_MIN)) {
+            $this->raise($counter, max($id, $this->getHighestId($collection, $field)));
+        }
     }
 
     public function getCounterName(
@@ -92,15 +107,10 @@ final class IdGenerator
         return self::COUNTER_NAMES[$name] ?? $name;
     }
 
-    /**
-     * A counter can be missing or too low after an import. $max only ever raises it, so two programs that do this at
-     * the same time do not disturb each other.
-     */
-    private function raiseToHighestId(
-        string $counter,
+    private function getHighestId(
         string $collection,
         string $field
-    ): void {
+    ): int {
         // Numbers only: text sorts above every number
         $rows = $this->connection->runOutsideTransaction(
             [
@@ -111,12 +121,22 @@ final class IdGenerator
                 'projection' => ['_id' => 0, $field => 1],
             ]
         );
-        $highest = (int)($rows[0][$field] ?? 0);
 
+        return (int)($rows[0][$field] ?? 0);
+    }
+
+    /**
+     * A counter can be missing or too low after an import. $max only ever raises it, so two programs that do this at
+     * the same time do not disturb each other.
+     */
+    private function raise(
+        string $counter,
+        int $value
+    ): void {
         $command = [
             'update' => self::COLLECTION,
             'updates' => [
-                ['q' => ['_id' => $counter], 'u' => ['$max' => ['seq' => $highest]], 'upsert' => true],
+                ['q' => ['_id' => $counter], 'u' => ['$max' => ['seq' => $value]], 'upsert' => true],
             ],
             'writeConcern' => ['w' => 'majority'],
         ];
@@ -128,5 +148,6 @@ final class IdGenerator
                 throw new MongoDbException(sprintf('The counter "%s" could not be set', $counter));
             }
         }
+        $this->knownValues[$counter] = $value;
     }
 }
