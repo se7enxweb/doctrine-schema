@@ -142,7 +142,7 @@ final class SqliteConnectionFactoryTest extends TestCase
         $connection = $this->bootKernel([]);
 
         self::assertInstanceOf(DbalConnection::class, $connection);
-        self::assertTrue($this->isWriterQueued($connection, (string)$connection->getParams()['path']));
+        self::assertTrue($this->isWriterQueued($connection, (string)($connection->getParams()['path'] ?? '')));
         self::assertSame(0, (int)$connection->fetchOne('PRAGMA foreign_keys'));
     }
 

@@ -259,7 +259,7 @@ final class WriterGate
         }
 
         // "x" never opens a link someone else has put there, and the rights are right from the start
-        $file = self::withUmask(0777 & ~$rights, static function () use ($path) {
+        $file = self::withUmask(0777 & ~$rights, static function () use ($path): mixed {
             return @fopen($path, 'x');
         });
         if ($file !== false) {
