@@ -12,7 +12,7 @@ use Ibexa\DoctrineSchema\MongoDb\IdGenerator;
 
 require dirname(__DIR__, 4) . '/vendor/autoload.php';
 
-[, $url, $number] = $argv;
+[, $url, $number] = $_SERVER['argv'];
 
 $generator = new IdGenerator(new Connection(ConnectionSettings::fromUrl($url)));
 for ($i = 0; $i < (int)$number; ++$i) {
