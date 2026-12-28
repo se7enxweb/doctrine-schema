@@ -111,7 +111,7 @@ final class OracleSqlTranslator
         $insertTable = null;
         if ($isData) {
             $insertTable = $first === 'INSERT' ? $this->findInsertTable($tokens) : null;
-            $tokens = $this->splitLongLists($tokens);
+            $tokens = $this->splitLongLists($this->translateBitOperators($tokens));
         }
 
         return new OracleSql(
@@ -297,6 +297,175 @@ final class OracleSqlTranslator
         }
 
         return null;
+    }
+
+    /**
+     * Oracle has a function for "and" of bits and nothing else: a & b becomes BITAND(a, b), a | b becomes
+     * (a + b - BITAND(a, b)) and ~ a becomes (-1 - a).
+     *
+     * @param list<array{string, string}> $tokens
+     *
+     * @return list<array{string, string}>
+     */
+    private function translateBitOperators(array $tokens): array
+    {
+        foreach (['&', '|'] as $operator) {
+            if (!in_array(['operator', $operator], $tokens, true)) {
+                continue;
+            }
+
+            $result = [];
+            $count = count($tokens);
+            for ($i = 0; $i < $count; ++$i) {
+                if ($tokens[$i] !== ['operator', $operator]) {
+                    $result[] = $tokens[$i];
+                    continue;
+                }
+
+                $right = $this->readBitOperand($tokens, $i + 1);
+                $start = $this->findOperandStart($result);
+                if ($right === null || $start === null) {
+                    // nothing known: Oracle names the place in its message
+                    $result[] = $tokens[$i];
+                    continue;
+                }
+
+                [$rightTokens, $i] = $right;
+                $left = array_splice($result, $start);
+                while (end($left) !== false && end($left)[0] === 'space') {
+                    array_pop($left);
+                }
+                $and = [
+                    ['word', 'BITAND'], ['operator', '('],
+                    ...$left,
+                    ['operator', ','], ['space', ' '],
+                    ...$rightTokens,
+                    ['operator', ')'],
+                ];
+                array_push($result, ...($operator === '&' ? $and : [
+                    ['operator', '('],
+                    ...$left,
+                    ['space', ' '], ['operator', '+'], ['space', ' '],
+                    ...$rightTokens,
+                    ['space', ' '], ['operator', '-'], ['space', ' '],
+                    ...$and,
+                    ['operator', ')'],
+                ]));
+            }
+            $tokens = $result;
+        }
+
+        return $tokens;
+    }
+
+    /**
+     * @param list<array{string, string}> $tokens
+     *
+     * @return array{list<array{string, string}>, int}|null the operand and the position of its last token
+     */
+    private function readBitOperand(
+        array $tokens,
+        int $position
+    ): ?array {
+        $count = count($tokens);
+        while ($position < $count && $tokens[$position][0] === 'space') {
+            ++$position;
+        }
+
+        if ($position >= $count) {
+            return null;
+        }
+
+        if ($tokens[$position] === ['operator', '~']) {
+            $operand = $this->readBitOperand($tokens, $position + 1);
+
+            return $operand === null ? null : [
+                [
+                    ['operator', '('], ['number', '-1'], ['space', ' '], ['operator', '-'], ['space', ' '],
+                    ...$operand[0],
+                    ['operator', ')'],
+                ],
+                $operand[1],
+            ];
+        }
+
+        $start = $position;
+        if (in_array($tokens[$position][0], ['word', 'name'], true)) {
+            while (
+                isset($tokens[$position + 2])
+                && $tokens[$position + 1] === ['operator', '.']
+                && in_array($tokens[$position + 2][0], ['word', 'name'], true)
+            ) {
+                $position += 2;
+            }
+            if (($tokens[$position + 1] ?? null) !== ['operator', '(']) {
+                return [array_slice($tokens, $start, $position - $start + 1), $position];
+            }
+            ++$position;
+        } elseif (in_array($tokens[$position][0], ['number', 'named', 'positional'], true)) {
+            return [[$tokens[$position]], $position];
+        }
+
+        if ($tokens[$position] !== ['operator', '(']) {
+            return null;
+        }
+
+        for ($depth = 0; $position < $count; ++$position) {
+            if ($tokens[$position] === ['operator', '(']) {
+                ++$depth;
+            } elseif ($tokens[$position] === ['operator', ')'] && --$depth === 0) {
+                return [
+                    $this->translateBitOperators(array_slice($tokens, $start, $position - $start + 1)),
+                    $position,
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param list<array{string, string}> $tokens
+     */
+    private function findOperandStart(array $tokens): ?int
+    {
+        $position = count($tokens) - 1;
+        while ($position >= 0 && $tokens[$position][0] === 'space') {
+            --$position;
+        }
+
+        if ($position < 0) {
+            return null;
+        }
+
+        if ($tokens[$position] === ['operator', ')']) {
+            for ($depth = 0; $position >= 0; --$position) {
+                if ($tokens[$position] === ['operator', ')']) {
+                    ++$depth;
+                } elseif ($tokens[$position] === ['operator', '('] && --$depth === 0) {
+                    break;
+                }
+            }
+            $isFunction = $position > 0
+                && $tokens[$position - 1][0] === 'word'
+                && !in_array(
+                    strtoupper($tokens[$position - 1][1]),
+                    ['AND', 'OR', 'NOT', 'ON', 'WHERE', 'WHEN', 'THEN', 'ELSE', 'SELECT', 'SET', 'BY', 'HAVING'],
+                    true
+                );
+
+            return $position < 0 ? null : $position - ($isFunction ? 1 : 0);
+        }
+
+        if (!in_array($tokens[$position][0], ['word', 'name', 'number', 'named', 'positional'], true)) {
+            return null;
+        }
+
+        while ($position >= 2 && $tokens[$position - 1] === ['operator', '.']) {
+            $position -= 2;
+        }
+
+        return $position;
     }
 
     /**
