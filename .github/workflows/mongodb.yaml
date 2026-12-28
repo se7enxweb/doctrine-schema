@@ -6,6 +6,9 @@ on:
             - '6.x'
     pull_request: ~
     workflow_dispatch: ~
+    schedule:
+        # Exponential can change its tables without a change here
+        - cron: '20 3 * * *'
 
 concurrency:
     group: mongodb-${{ github.ref }}
@@ -25,6 +28,7 @@ jobs:
             COMPOSER_ROOT_VERSION: 6.0.x-dev
             MONGODB_URL: mongodb://127.0.0.1:27017
             MONGODB_STANDALONE_URL: mongodb://127.0.0.1:27018
+            EXPONENTIAL_SCHEMA: ${{ github.workspace }}/var/db_schema.dba
         steps:
             -   uses: actions/checkout@v7
 
@@ -55,6 +59,12 @@ jobs:
             -   name: Show the version of the extension
                 run: |
                     php --ri mongodb
+
+            -   name: Get the tables of Exponential
+                run: >-
+                    curl --fail --silent --show-error --location --retry 5 --retry-all-errors --create-dirs
+                    --output "$EXPONENTIAL_SCHEMA"
+                    https://raw.githubusercontent.com/se7enxweb/exponential/main/share/db_schema.dba
 
             -   name: Run the MongoDB tests
                 run: vendor/bin/phpunit -c phpunit.xml --fail-on-skipped tests/lib/MongoDb
