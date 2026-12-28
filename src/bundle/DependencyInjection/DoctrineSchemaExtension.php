@@ -8,10 +8,15 @@ declare(strict_types=1);
 
 namespace Ibexa\Bundle\DoctrineSchema\DependencyInjection;
 
+use Doctrine\Bundle\DoctrineBundle\ConnectionFactory;
+use Ibexa\Bundle\DoctrineSchema\Doctrine\SqliteConnectionFactory;
+use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\Config\Resource\FileResource;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Loader\YamlFileLoader;
+use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\DependencyInjection\Extension;
 
 class DoctrineSchemaExtension extends Extension
@@ -55,6 +60,43 @@ class DoctrineSchemaExtension extends Extension
                 $config['tables']['options']
             );
         }
+
+        $this->registerSqliteDriver($config['sqlite'], $container);
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function registerSqliteDriver(
+        array $config,
+        ContainerBuilder $container
+    ): void {
+        if (!class_exists(ConnectionFactory::class)) {
+            return;
+        }
+
+        $container->register(SqliteSettings::class, SqliteSettings::class)
+            ->setArguments([
+                $config['enabled'],
+                $config['wal'],
+                $config['lock_directory'] ?? '',
+                $config['transaction_wait'],
+                $config['cli_transaction_wait'],
+                $config['statement_wait'],
+                $config['cli_statement_wait'],
+            ]);
+
+        $container->register(SqliteConnectionFactory::class, SqliteConnectionFactory::class)
+            ->setDecoratedService(
+                'doctrine.dbal.connection_factory',
+                null,
+                0,
+                ContainerInterface::IGNORE_ON_INVALID_REFERENCE
+            )
+            ->setArguments([
+                new Reference(SqliteConnectionFactory::class . '.inner'),
+                new Reference(SqliteSettings::class),
+            ]);
     }
 }
 
