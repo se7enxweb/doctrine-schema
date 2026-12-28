@@ -482,6 +482,77 @@ final class ConnectionTest extends TestCase
         }
     }
 
+    public function testLockFilesAreNeverWiderThanTheDatabase(): void
+    {
+        foreach (glob($this->path . '.writer-*') ?: [] as $file) {
+            unlink($file);
+        }
+        chmod($this->path, 0700);
+
+        $before = umask(0);
+        try {
+            $gate = new WriterGate($this->path);
+            self::assertTrue($gate->acquire(microtime(true)));
+        } finally {
+            umask($before);
+        }
+
+        self::assertTrue($gate->isHeld());
+        foreach (['.writer-lock', '.writer-queue'] as $suffix) {
+            self::assertSame(0600, fileperms($this->path . $suffix) & 0777);
+        }
+        $gate->release();
+    }
+
+    public function testNothingIsCreatedThroughALink(): void
+    {
+        $target = dirname($this->path) . '/target';
+        unlink($this->path . '.writer-lock');
+        symlink($target, $this->path . '.writer-lock');
+
+        $connection = $this->connect();
+        $log = $this->collectLog(static function () use ($connection): void {
+            $connection->insert('saved', ['name' => 'a']);
+            $connection->insert('saved', ['name' => 'b']);
+        });
+
+        self::assertFileDoesNotExist($target);
+        self::assertSame(['a', 'b'], $this->names($connection), 'The queue is not needed to save.');
+        self::assertSame(1, substr_count($log, 'cannot be opened'), 'It is reported once.');
+    }
+
+    public function testALockFileOfSomeoneElseIsReportedAndNotChanged(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('Root can open every file.');
+        }
+
+        chmod($this->path . '.writer-lock', 0);
+        $log = $this->collectLog(function (): void {
+            $this->connect()->insert('saved', ['name' => 'a']);
+            $this->connect()->insert('saved', ['name' => 'b']);
+        });
+
+        self::assertSame(['a', 'b'], $this->names($this->connect()));
+        self::assertSame(1, substr_count($log, 'cannot be opened'), 'It is reported once.');
+        clearstatcache();
+        self::assertSame(0, fileperms($this->path . '.writer-lock') & 0777);
+    }
+
+    private function collectLog(callable $action): string
+    {
+        $file = dirname($this->path) . '/error.log';
+        $before = (string)ini_get('error_log');
+        ini_set('error_log', $file);
+        try {
+            $action();
+        } finally {
+            ini_set('error_log', $before);
+        }
+
+        return (string)@file_get_contents($file);
+    }
+
     /**
      * @return iterable<string, array{string}>
      */

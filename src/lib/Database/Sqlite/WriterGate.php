@@ -27,6 +27,9 @@ final class WriterGate
     /** @var array<string, int> the gates held in this process, with its process id */
     private static $heldHere = [];
 
+    /** @var array<string, bool> the lock files this process has reported */
+    private static $reported = [];
+
     /** @var string */
     private $database;
 
@@ -211,12 +214,7 @@ final class WriterGate
         $this->pid = $pid;
         $this->held = false;
         if ($this->database !== '' && $this->lockDirectory !== '' && !is_dir($this->lockDirectory)) {
-            $created = self::withUmask(0002, function (): bool {
-                return @mkdir($this->lockDirectory, 0775, true);
-            });
-            if ($created) {
-                $this->giveToOwnerOfDatabase($this->lockDirectory);
-            }
+            $this->createLockDirectory();
         }
 
         $this->gate = $this->openFile(LockFiles::GATE);
@@ -233,24 +231,33 @@ final class WriterGate
             return null;
         }
 
-        // Reading is enough to lock, so a file another user created works as well
-        $file = $this->createFile($path) ?: @fopen($path, 'c') ?: @fopen($path, 'r');
+        $file = false;
+        // Nothing is opened or created through a link: it could lead a command of root anywhere
+        if (!is_link($path)) {
+            // Reading is enough to lock, so a file another user created works as well
+            $file = $this->createFile($path) ?: @fopen($path, 'c') ?: @fopen($path, 'r');
+        }
 
-        return $file ?: null;
+        if ($file === false) {
+            $this->report($path);
+
+            return null;
+        }
+
+        return $file;
     }
 
     /**
-     * Creates a lock file that every user of the database can use, with the database's owner and rights. A command run
-     * by root, or with a strict umask, would otherwise shut the web server out of the queue. SQLite does the same for
-     * its "-wal" and "-shm" files.
+     * Creates a lock file that every user of the database can use: with the rights of the database, and with its owner
+     * and group when root creates it. A command run by root, or with a strict umask, would otherwise shut the web
+     * server out of the queue. SQLite does the same for its "-wal" and "-shm" files.
      *
      * @return resource|false false when the file is there already or cannot be created
      */
     private function createFile(string $path)
     {
-        clearstatcache(true, $this->database);
-        $rights = @fileperms($this->database);
-        if ($rights === false || file_exists($path)) {
+        $rights = $this->getRightsOfDatabase();
+        if ($rights === null || file_exists($path)) {
             return false;
         }
 
@@ -265,22 +272,58 @@ final class WriterGate
         return $file;
     }
 
+    private function createLockDirectory(): void
+    {
+        // whoever may read the database may enter the directory
+        $rights = $this->getRightsOfDatabase() ?? 0664;
+        $rights |= ($rights & 0444) >> 2;
+        $created = self::withUmask(0777 & ~$rights, function (): bool {
+            return @mkdir($this->lockDirectory, 0777, true);
+        });
+        if ($created) {
+            $this->giveToOwnerOfDatabase($this->lockDirectory);
+        }
+    }
+
+    private function getRightsOfDatabase(): ?int
+    {
+        clearstatcache(true, $this->database);
+        $rights = @fileperms($this->database);
+
+        return $rights !== false ? $rights & 0666 : null;
+    }
+
+    /**
+     * Gives away what root has just created. Other users keep what they create.
+     */
     private function giveToOwnerOfDatabase(string $path): void
     {
         $owner = @fileowner($this->database);
         $group = @filegroup($this->database);
-        if ($owner === false || $group === false || !function_exists('lchown')) {
+        if ($owner === false || $group === false || @fileowner($path) !== 0 || !function_exists('lchown')) {
             return;
         }
 
-        if ($group !== @filegroup($path)) {
-            @lchgrp($path, $group);
+        @lchgrp($path, $group);
+        @lchown($path, $owner);
+    }
+
+    /**
+     * Says once per process that a lock file cannot be used. It is not changed: someone else has made it.
+     */
+    private function report(string $path): void
+    {
+        if (isset(self::$reported[$path])) {
+            return;
         }
 
-        // only root may do this
-        if ($owner !== @fileowner($path)) {
-            @lchown($path, $owner);
-        }
+        self::$reported[$path] = true;
+        error_log(sprintf(
+            'SQLite: the lock file "%s" cannot be opened, so the saves of this process do not stand in the queue of the '
+            . 'other writers. No data is at risk. Give the file the owner and the rights of the database, see "Lock '
+            . 'files of another user" in the README of se7enxweb/doctrine-schema.',
+            $path
+        ));
     }
 
     /**

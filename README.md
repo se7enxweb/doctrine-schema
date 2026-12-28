@@ -144,6 +144,20 @@ nobody else uses the database.
   at once instead of waiting.
 - A transaction holds up all other writers until it ends. Keep slow work, for example a call to another server, outside.
 
+### Lock files of another user
+
+New lock files get the rights of the database, and its owner and group when root creates them. A file that exists
+already is never changed. When a process cannot open one, for example because an Exponential command created it as root,
+PHP's error log says so once per process: "the lock file ... cannot be opened". Saves still work, but this process does
+not wait in the queue. Give the files the owner and the rights of the database:
+
+```sh
+chown --reference=<database> <database>.writer-lock <database>.writer-queue
+chmod --reference=<database> <database>.writer-lock <database>.writer-queue
+```
+
+Do not delete them while the site is in use: writers that have the old file open would then stand in another queue.
+
 ## COPYRIGHT
 Copyright (C) 1999-2025 Ibexa AS (formerly eZ Systems AS). All rights reserved.
 
