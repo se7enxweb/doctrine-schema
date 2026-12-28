@@ -1,0 +1,246 @@
+<?php
+
+/**
+ * @copyright Copyright (C) Ibexa AS. All rights reserved.
+ * @license For full copyright and license information view LICENSE file distributed with this source code.
+ */
+declare(strict_types=1);
+
+namespace Ibexa\Tests\DoctrineSchema\Database\Oracle;
+
+use Doctrine\DBAL\Configuration;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\TableNotFoundException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Tools\DsnParser;
+use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\DatabaseCapabilitiesResolver;
+use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\OracleCapabilities;
+use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
+use Ibexa\DoctrineSchema\Database\Oracle\OracleDriver;
+use Ibexa\DoctrineSchema\Importer\SchemaImporter;
+use PHPUnit\Framework\Attributes\CoversNamespace;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Needs a server: ORACLE_DATABASE_URL=oci8://user:password@host:1521/SERVICE.
+ */
+#[CoversNamespace('Ibexa\DoctrineSchema\Database\Oracle')]
+#[RequiresPhpExtension('oci8')]
+final class OracleDriverTest extends TestCase
+{
+    private const string SCHEMA = <<<'YAML'
+        tables:
+            ds_parent:
+                id:
+                    id: { type: integer, nullable: false, options: { autoincrement: true } }
+                fields:
+                    name: { type: string, nullable: false, length: 100, options: { default: '' } }
+                    size: { type: bigint, nullable: false, options: { default: '0' } }
+                    ratio: { type: float, nullable: false, options: { default: '0' } }
+                    is_hidden: { type: boolean, nullable: false, options: { default: false } }
+                    action: { type: text, nullable: false, length: 0 }
+                    data: { type: text, nullable: true, length: 0 }
+                    parent_id: { type: integer, nullable: true }
+                indexes:
+                    ds_parent_action: { fields: [action] }
+                    ds_parent_id: { fields: [id] }
+                    ds_parent_size: { fields: [size, name] }
+                uniqueConstraints:
+                    ds_parent_name: { fields: [name] }
+            ds_child:
+                id:
+                    parent_id: { type: integer, nullable: false }
+                    lang: { type: string, length: 20, nullable: false }
+                foreignKeys:
+                    ds_child_fk:
+                        fields: [parent_id]
+                        foreignTable: ds_parent
+                        foreignFields: [id]
+                        options: { onDelete: CASCADE, onUpdate: CASCADE }
+        YAML;
+
+    private static ?Connection $connection = null;
+
+    protected function setUp(): void
+    {
+        $url = getenv('ORACLE_DATABASE_URL');
+        if ($url === false || $url === '') {
+            self::markTestSkipped('ORACLE_DATABASE_URL is not set.');
+        }
+
+        self::$connection ??= $this->connect($url);
+        $platform = self::$connection->getDatabasePlatform();
+        foreach (['ds_child', 'ds_parent'] as $table) {
+            try {
+                self::$connection->executeStatement($platform->getDropTableSQL($table));
+            } catch (TableNotFoundException) {
+                // the first test
+            }
+        }
+
+        foreach ((new SchemaImporter())->importFromSource(self::SCHEMA)->toSql($platform) as $statement) {
+            self::$connection->executeStatement($statement);
+        }
+    }
+
+    public function testDriverAndPlatform(): void
+    {
+        $connection = $this->getConnection();
+
+        self::assertInstanceOf(OracleDriver::class, $connection->getDriver());
+        self::assertInstanceOf(OracleDbPlatform::class, $connection->getDatabasePlatform());
+        self::assertInstanceOf(
+            OracleCapabilities::class,
+            DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform())
+        );
+        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+/', $connection->getServerVersion());
+    }
+
+    public function testValuesComeBackAsWritten(): void
+    {
+        $connection = $this->getConnection();
+        $text = str_repeat("Zeile mit Umlaut \u{e4} und 'Hochkomma'\n", 1000);
+        $connection->insert(
+            'ds_parent',
+            [
+                'name' => 'erster',
+                'size' => 9000000000,
+                'ratio' => 0.25,
+                'is_hidden' => true,
+                'action' => 'eznode:2',
+                'data' => $text,
+            ],
+            ['is_hidden' => ParameterType::BOOLEAN]
+        );
+
+        self::assertSame(1, $connection->lastInsertId());
+        self::assertSame(
+            [
+                'id' => 1,
+                'name' => 'erster',
+                'size' => 9000000000,
+                'ratio' => 0.25,
+                'is_hidden' => 1,
+                'action' => 'eznode:2',
+                'data' => $text,
+                'parent_id' => null,
+            ],
+            $connection->fetchAssociative('SELECT * FROM ds_parent WHERE action = :action', ['action' => 'eznode:2'])
+        );
+        self::assertSame(
+            ['size' => 9000000000, 'Zahl' => 1],
+            $connection->fetchAssociative('SELECT p.size, COUNT(*) AS Zahl FROM ds_parent p GROUP BY p.size')
+        );
+        self::assertSame(1, $connection->fetchOne('SELECT 1'));
+    }
+
+    public function testEmptyTextIsFound(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'a', 'action' => '']);
+        $connection->insert('ds_parent', ['name' => 'b', 'action' => 'x']);
+
+        self::assertSame(
+            ['a'],
+            $connection->fetchFirstColumn('SELECT name FROM ds_parent WHERE action = ?', [''])
+        );
+        self::assertSame(
+            ['b'],
+            $connection->fetchFirstColumn('SELECT name FROM ds_parent WHERE action <> :empty', ['empty' => ''])
+        );
+        self::assertSame('', $connection->fetchOne("SELECT action FROM ds_parent WHERE name = 'a'"));
+    }
+
+    public function testIdsCountOnAfterFixedIds(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['id' => 41, 'name' => 'fixed']);
+        DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform())->resetIdCounters($connection);
+        $connection->insert('ds_parent', ['name' => 'next']);
+
+        self::assertSame(42, $connection->lastInsertId());
+    }
+
+    public function testRollback(): void
+    {
+        $connection = $this->getConnection();
+        $connection->beginTransaction();
+        $connection->insert('ds_parent', ['name' => 'x']);
+        $connection->rollBack();
+
+        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+    }
+
+    public function testUniqueConstraint(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'x']);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        $connection->insert('ds_parent', ['name' => 'x']);
+    }
+
+    public function testMoreThanAThousandValues(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'x']);
+        $query = $connection->createQueryBuilder();
+        $query
+            ->select('p.name')
+            ->from('ds_parent', 'p')
+            ->where($query->expr()->in('p.id', array_map('strval', range(1, 2500))))
+            ->setMaxResults(5);
+
+        self::assertSame(['x'], $query->executeQuery()->fetchFirstColumn());
+    }
+
+    public function testForeignKeyChecksAndEmptyTables(): void
+    {
+        $connection = $this->getConnection();
+        $capabilities = DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform());
+        $connection->executeStatement($capabilities->getForeignKeyChecksSql(false) ?? '');
+        $connection->insert('ds_child', ['parent_id' => 7, 'lang' => 'ger-DE']);
+        foreach ($capabilities->getEmptyTablesSql(['"ds_parent"', '"ds_child"']) as $statement) {
+            $connection->executeStatement($statement);
+        }
+        $connection->executeStatement($capabilities->getForeignKeyChecksSql(true) ?? '');
+
+        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_child'));
+    }
+
+    public function testSchemaIsReadWithLowerCaseNames(): void
+    {
+        $schemaManager = $this->getConnection()->createSchemaManager();
+
+        self::assertTrue($schemaManager->tablesExist(['ds_parent', 'ds_child']));
+        self::assertContains('ds_parent', $schemaManager->listTableNames());
+
+        $columns = [];
+        foreach ($schemaManager->listTableColumns('ds_parent') as $column) {
+            $columns[] = $column->getName();
+        }
+        self::assertSame(
+            ['id', 'name', 'size', 'ratio', 'is_hidden', 'action', 'data', 'parent_id'],
+            $columns
+        );
+        self::assertTrue($schemaManager->introspectSchema()->hasTable('ds_child'));
+    }
+
+    private function getConnection(): Connection
+    {
+        self::assertNotNull(self::$connection);
+
+        return self::$connection;
+    }
+
+    private function connect(string $url): Connection
+    {
+        $configuration = new Configuration();
+        (new OracleDbPlatform())->configure($configuration);
+
+        return DriverManager::getConnection((new DsnParser(['oci8' => 'oci8']))->parse($url), $configuration);
+    }
+}

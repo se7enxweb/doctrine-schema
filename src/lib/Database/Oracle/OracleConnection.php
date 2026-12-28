@@ -1,0 +1,175 @@
+<?php
+
+/**
+ * @copyright Copyright (C) Ibexa AS. All rights reserved.
+ * @license For full copyright and license information view LICENSE file distributed with this source code.
+ */
+declare(strict_types=1);
+
+namespace Ibexa\DoctrineSchema\Database\Oracle;
+
+use Doctrine\DBAL\Driver\Connection;
+use Doctrine\DBAL\Driver\Exception\NoIdentityValue;
+
+/**
+ * @internal
+ */
+final class OracleConnection implements Connection
+{
+    private const int ERROR_SEQUENCE_NOT_USED = 8002;
+
+    private bool $isInTransaction = false;
+
+    private ?string $lastInsertTable = null;
+
+    /** @var array<string, string|null> sequence per table */
+    private array $sequences = [];
+
+    /**
+     * @param resource $connection
+     */
+    public function __construct(
+        private readonly mixed $connection,
+        private readonly OracleSqlTranslator $translator,
+    ) {}
+
+    public function getServerVersion(): string
+    {
+        $version = @oci_server_version($this->connection);
+        if ($version === false) {
+            throw OracleException::fromResource($this->connection);
+        }
+
+        // the banner of 18c and later has the full version in a second line
+        return preg_match_all('/\b\d+(?:\.\d+){3,}\b/', $version, $matches) > 0
+            ? $matches[0][array_key_last($matches[0])]
+            : $version;
+    }
+
+    public function prepare(string $sql): OracleStatement
+    {
+        return new OracleStatement($this, $this->translator->translate($sql));
+    }
+
+    public function query(string $sql): OracleResult
+    {
+        return $this->prepare($sql)->execute();
+    }
+
+    public function quote(string $value): string
+    {
+        return "'" . str_replace("'", "''", $value) . "'";
+    }
+
+    public function exec(string $sql): int
+    {
+        return $this->prepare($sql)->execute()->rowCount();
+    }
+
+    /**
+     * The id the last INSERT got from its table's sequence, whoever created the table and whatever the sequence is called.
+     */
+    public function lastInsertId(): int
+    {
+        $sequence = $this->lastInsertTable === null ? null : $this->getSequence($this->lastInsertTable);
+        if ($sequence === null) {
+            throw NoIdentityValue::new();
+        }
+
+        try {
+            return (int)$this->query(sprintf('SELECT "%s".CURRVAL FROM DUAL', $sequence))->fetchOne();
+        } catch (OracleException $e) {
+            if ($e->getCode() === self::ERROR_SEQUENCE_NOT_USED) {
+                throw NoIdentityValue::new($e);
+            }
+
+            throw $e;
+        }
+    }
+
+    public function rememberInsert(string $table): void
+    {
+        $this->lastInsertTable = $table;
+    }
+
+    public function getExecutionMode(): int
+    {
+        return $this->isInTransaction ? OCI_NO_AUTO_COMMIT : OCI_COMMIT_ON_SUCCESS;
+    }
+
+    public function beginTransaction(): void
+    {
+        $this->isInTransaction = true;
+    }
+
+    public function commit(): void
+    {
+        try {
+            if (!@oci_commit($this->connection)) {
+                throw OracleException::fromResource($this->connection);
+            }
+        } finally {
+            $this->isInTransaction = false;
+        }
+    }
+
+    public function rollBack(): void
+    {
+        try {
+            if (!@oci_rollback($this->connection)) {
+                throw OracleException::fromResource($this->connection);
+            }
+        } finally {
+            $this->isInTransaction = false;
+        }
+    }
+
+    /**
+     * @return resource
+     */
+    public function getNativeConnection()
+    {
+        return $this->connection;
+    }
+
+    /**
+     * Tables of the repository have an identity column, tables of Exponential a trigger that uses a sequence.
+     */
+    private function getSequence(string $table): ?string
+    {
+        if (array_key_exists($table, $this->sequences)) {
+            return $this->sequences[$table];
+        }
+
+        $statement = @oci_parse(
+            $this->connection,
+            <<<'SQL'
+                SELECT SEQUENCE_NAME FROM USER_TAB_IDENTITY_COLS WHERE TABLE_NAME = :table_name
+                UNION ALL
+                SELECT D.REFERENCED_NAME
+                  FROM USER_TRIGGERS T
+                  JOIN USER_DEPENDENCIES D
+                    ON D.NAME = T.TRIGGER_NAME AND D.TYPE = 'TRIGGER' AND D.REFERENCED_TYPE = 'SEQUENCE'
+                 WHERE T.TABLE_NAME = :table_name AND T.TRIGGERING_EVENT LIKE '%INSERT%'
+                SQL
+        );
+        if ($statement === false) {
+            throw OracleException::fromResource($this->connection);
+        }
+
+        if (
+            !@oci_bind_by_name($statement, ':table_name', $table)
+            || !@oci_execute($statement, $this->getExecutionMode())
+        ) {
+            throw OracleException::fromResource($statement);
+        }
+
+        $row = oci_fetch_row($statement);
+        $sequence = $row === false ? null : (string)$row[0];
+        if ($sequence !== null) {
+            $this->sequences[$table] = $sequence;
+        }
+
+        return $sequence;
+    }
+}
