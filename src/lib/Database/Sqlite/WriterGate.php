@@ -277,11 +277,18 @@ final class WriterGate
         // whoever may read the database may enter the directory
         $rights = $this->getRightsOfDatabase() ?? 0664;
         $rights |= ($rights & 0444) >> 2;
+        $missing = [];
+        for ($path = $this->lockDirectory; !file_exists($path) && dirname($path) !== $path; $path = dirname($path)) {
+            $missing[] = $path;
+        }
+
         $created = self::withUmask(0777 & ~$rights, function (): bool {
             return @mkdir($this->lockDirectory, 0777, true);
         });
         if ($created) {
-            $this->giveToOwnerOfDatabase($this->lockDirectory);
+            // The directories above it as well, or the lock directory could not be reached. They come last, so that
+            // nobody else can change what is in them before.
+            array_map([$this, 'giveToOwnerOfDatabase'], $missing);
         }
     }
 

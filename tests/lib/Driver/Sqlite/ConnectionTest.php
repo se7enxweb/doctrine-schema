@@ -462,6 +462,11 @@ final class ConnectionTest extends TestCase
         foreach ($files as $file) {
             self::assertSame([$user, $user, 0600], [fileowner($file), filegroup($file), fileperms($file) & 0777], $file);
         }
+        if ($lockDirectory !== '') {
+            foreach ([$lockDirectory, dirname($lockDirectory)] as $directory) {
+                self::assertSame([$user, 0700], [fileowner($directory), fileperms($directory) & 0777], $directory);
+            }
+        }
         $connection->commit();
         $connection->close();
 
@@ -477,15 +482,16 @@ final class ConnectionTest extends TestCase
 
             return [$inQueue, $names];
         };
-        // Root first: the other user may not be allowed to read the classes this needs
+        // Root first: the other user may not be allowed to read the classes this needs, nor those of an assertion
         self::assertSame([true, ['root', 'root again']], $save('root again'));
 
-        self::assertTrue(posix_seteuid($user));
+        $changed = posix_seteuid($user);
         try {
             $result = $save('web');
         } finally {
             posix_seteuid(0);
         }
+        self::assertTrue($changed);
         self::assertSame([true, ['root', 'root again', 'web']], $result, 'The user saves, and stands in the same queue.');
     }
 
