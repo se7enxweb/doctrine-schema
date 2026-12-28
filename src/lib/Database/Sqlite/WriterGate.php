@@ -79,7 +79,7 @@ final class WriterGate
             return true;
         }
 
-        if ((self::$heldHere[$this->database] ?? null) === getmypid()) {
+        if ((self::$heldHere[LockFiles::key($this->database)] ?? null) === getmypid()) {
             throw new HeldBySameProcessException();
         }
 
@@ -117,7 +117,7 @@ final class WriterGate
 
         if ($state === true) {
             $this->held = true;
-            self::$heldHere[$this->database] = (int)getmypid();
+            self::$heldHere[LockFiles::key($this->database)] = (int)getmypid();
         }
 
         return true;
@@ -128,7 +128,7 @@ final class WriterGate
         // A forked child shares its parent's open file: unlocking it there would take the lock from the parent
         if ($this->isHeld() && $this->gate !== null) {
             flock($this->gate, LOCK_UN);
-            unset(self::$heldHere[$this->database]);
+            unset(self::$heldHere[LockFiles::key($this->database)]);
         }
 
         $this->held = false;

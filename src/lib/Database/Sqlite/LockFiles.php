@@ -38,7 +38,24 @@ final class LockFiles
 
         $directory = realpath(dirname($path));
 
-        return $directory !== false ? rtrim($directory, '/\\') . DIRECTORY_SEPARATOR . basename($path) : $path;
+        return $directory !== false ? rtrim($directory, '/' . DIRECTORY_SEPARATOR) . '/' . basename($path) : $path;
+    }
+
+    /**
+     * The same text for every spelling of a resolved path: Windows ignores case and knows two separators.
+     *
+     * strtolower() depends on the language settings before PHP 8.2, so only A to Z are changed.
+     *
+     * @param string $database a path from {@see LockFiles::resolve()}
+     * @param string $separator the directory separator of the system
+     */
+    public static function key(
+        string $database,
+        string $separator = DIRECTORY_SEPARATOR
+    ): string {
+        return $separator === '\\'
+            ? strtr($database, '\\ABCDEFGHIJKLMNOPQRSTUVWXYZ', '/abcdefghijklmnopqrstuvwxyz')
+            : $database;
     }
 
     /**
@@ -65,7 +82,7 @@ final class LockFiles
             '%s/%s-%s.%s',
             rtrim($lockDirectory, '/\\'),
             basename($database),
-            substr(md5($database), 0, 8),
+            substr(md5(self::key($database)), 0, 8),
             $suffix
         );
     }

@@ -49,6 +49,32 @@ final class LockFilesTest extends TestCase
         self::assertSame($directory . '/real/new.db', LockFiles::resolve($directory . '/linked/new.db'));
     }
 
+    /**
+     * @dataProvider provideKeys
+     */
+    public function testKeyOfAPath(
+        string $path,
+        string $separator,
+        string $key,
+        string $hash
+    ): void {
+        self::assertSame($key, LockFiles::key($path, $separator));
+        self::assertSame($hash, substr(md5($key), 0, 8));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, string}>
+     */
+    public static function provideKeys(): iterable
+    {
+        $key = 'd:/sites/data/site.db';
+        yield 'Windows' => ['D:\\Sites\\Data\\site.db', '\\', $key, 'b5dd6034'];
+        yield 'Windows, slashes and a small drive letter' => ['d:/sites/data/site.db', '\\', $key, 'b5dd6034'];
+        yield 'Windows, mixed' => ['D:\\Sites/Data\\SITE.DB', '\\', $key, 'b5dd6034'];
+        yield 'elsewhere' => ['/srv/Data/site.db', '/', '/srv/Data/site.db', '01f13a9f'];
+        yield 'elsewhere, a backslash is part of the name' => ['/srv/a\\B.db', '/', '/srv/a\\B.db', substr(md5('/srv/a\\B.db'), 0, 8)];
+    }
+
     public function testDatabasesWithoutAFile(): void
     {
         foreach ([':memory:', '', 'file:data.db?mode=ro'] as $path) {
