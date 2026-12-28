@@ -57,6 +57,20 @@ final class OracleSqlTranslatorTest extends TestCase
             'SELECT 1 FROM (SELECT x.id AS y FROM t AS x INNER JOIN u AS z ON z.id = x.id) as V',
             'SELECT 1 FROM (SELECT x.id AS y FROM t  x INNER JOIN u  z ON z.id = x.id)  V',
         ];
+        yield 'and of bits' => [
+            'SELECT id FROM t v WHERE v.language_mask & n.language_id > 0 AND (a & :id) <> 0',
+            'SELECT id FROM t v WHERE BITAND(v.language_mask, n.language_id) > 0 AND (BITAND(a, :b_id)) <> 0',
+        ];
+        yield 'bits taken away' => [
+            'UPDATE t SET lang_mask = lang_mask & ~ 4 WHERE lang_mask & ~ 4 <> 0',
+            'UPDATE t SET lang_mask = BITAND(lang_mask, (-1 - 4)) WHERE BITAND(lang_mask, (-1 - 4)) <> 0',
+        ];
+        yield 'or of bits' => [
+            'SELECT CASE WHEN a = 1 THEN (CAST(:id AS NUMBER) | 1) ELSE b | c & 2 END FROM t',
+            'SELECT CASE WHEN a = 1 THEN ((CAST(:b_id AS NUMBER) + 1 - BITAND(CAST(:b_id AS NUMBER), 1)))'
+            . ' ELSE (b + BITAND(c, 2) - BITAND(b, BITAND(c, 2))) END FROM t',
+        ];
+        yield 'joined texts are no bits' => ['SELECT a || b FROM t', 'SELECT a || b FROM t'];
         yield 'SELECT without a table' => ['SELECT 1', 'SELECT 1 FROM DUAL'];
         yield 'truth values' => ['SELECT id FROM t WHERE a = true', 'SELECT id FROM t WHERE a = 1'];
         yield 'semicolon at the end' => ['DELETE FROM t;', 'DELETE FROM t'];
