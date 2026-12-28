@@ -99,7 +99,7 @@ $report['in turn'] = $count();
 
 // the Platform wants to write while Exponential has a transaction open
 $exponential->begin();
-$exponential->query("INSERT INTO saved (id, process, number) VALUES (5000, 1, 0)");
+$exponential->query('INSERT INTO saved (id, process, number) VALUES (5000, 1, 0)');
 $start = microtime(true);
 try {
     $platform->beginTransaction();

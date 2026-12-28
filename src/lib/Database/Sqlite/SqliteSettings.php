@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\Sqlite;
 
+use const PHP_SAPI;
+
 /**
  * How the SQLite driver waits and which journal mode it uses.
  *

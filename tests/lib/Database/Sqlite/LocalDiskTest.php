@@ -33,8 +33,10 @@ final class LocalDiskTest extends TestCase
     /**
      * @dataProvider providePaths
      */
-    public function testContains(string $path, bool $expected): void
-    {
+    public function testContains(
+        string $path,
+        bool $expected
+    ): void {
         $file = $this->createTemporaryDirectory() . '/mountinfo';
         file_put_contents($file, self::MOUNTS . "\n");
 

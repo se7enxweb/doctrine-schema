@@ -19,6 +19,7 @@ use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use Ibexa\DoctrineSchema\Driver\Sqlite\DbalConnection;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use PDO;
+use PDOException;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -46,7 +47,7 @@ final class ConnectionTest extends TestCase
         try {
             $other->exec("INSERT INTO saved (name) VALUES ('other')");
             self::fail('The write lock was free.');
-        } catch (\PDOException $e) {
+        } catch (PDOException $e) {
             self::assertStringContainsString('database is locked', $e->getMessage());
         }
 

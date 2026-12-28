@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Driver\Sqlite;
 
+use Doctrine\DBAL\Driver\PDO\Connection as DoctrineConnection;
 use Doctrine\DBAL\Driver\PDOSqlite\Driver as DoctrineDriver;
 use Doctrine\DBAL\Exception;
 use Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk;
@@ -22,14 +23,16 @@ use PDOException;
  */
 final class Driver extends DoctrineDriver
 {
-    /** @var \Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings */
+    /** @var SqliteSettings */
     private $settings;
 
-    /** @var \Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk */
+    /** @var LocalDisk */
     private $localDisk;
 
-    public function __construct(?SqliteSettings $settings = null, ?LocalDisk $localDisk = null)
-    {
+    public function __construct(
+        ?SqliteSettings $settings = null,
+        ?LocalDisk $localDisk = null
+    ) {
         $this->settings = $settings ?? new SqliteSettings();
         $this->localDisk = $localDisk ?? new LocalDisk();
     }
@@ -40,12 +43,16 @@ final class Driver extends DoctrineDriver
      * @param string|null $password
      * @param array<int|string, mixed> $driverOptions
      *
-     * @return \Doctrine\DBAL\Driver\PDO\Connection
+     * @return DoctrineConnection
      *
-     * @throws \Doctrine\DBAL\Exception
+     * @throws Exception
      */
-    public function connect(array $params, $username = null, $password = null, array $driverOptions = [])
-    {
+    public function connect(
+        array $params,
+        $username = null,
+        $password = null,
+        array $driverOptions = []
+    ) {
         $database = isset($params['path']) ? LockFiles::resolve((string)$params['path']) : '';
         if ($database === '') {
             return parent::connect($params, $username, $password, $driverOptions);

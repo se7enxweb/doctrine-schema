@@ -16,8 +16,10 @@ final class StatementKindTest extends TestCase
     /**
      * @dataProvider provideStatements
      */
-    public function testKind(string $sql, string $expected): void
-    {
+    public function testKind(
+        string $sql,
+        string $expected
+    ): void {
         self::assertSame($expected, StatementKind::of($sql));
     }
 

@@ -27,14 +27,16 @@ use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
  */
 final class SqliteConnectionFactory extends ConnectionFactory
 {
-    /** @var \Doctrine\Bundle\DoctrineBundle\ConnectionFactory */
+    /** @var ConnectionFactory */
     private $innerFactory;
 
-    /** @var \Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings */
+    /** @var SqliteSettings */
     private $settings;
 
-    public function __construct(ConnectionFactory $innerFactory, SqliteSettings $settings)
-    {
+    public function __construct(
+        ConnectionFactory $innerFactory,
+        SqliteSettings $settings
+    ) {
         parent::__construct([]);
 
         $this->innerFactory = $innerFactory;
@@ -45,7 +47,7 @@ final class SqliteConnectionFactory extends ConnectionFactory
      * @param array<string, mixed> $params
      * @param array<string, string> $mappingTypes
      *
-     * @return \Doctrine\DBAL\Connection
+     * @return Connection
      */
     public function createConnection(
         array $params,

@@ -48,8 +48,10 @@ final class WriterGate
     /**
      * @param string $database a path from {@see LockFiles::resolve()}, an empty string for none
      */
-    public function __construct(string $database, string $lockDirectory = '')
-    {
+    public function __construct(
+        string $database,
+        string $lockDirectory = ''
+    ) {
         $this->database = $database;
         $this->lockDirectory = $lockDirectory;
     }
@@ -64,7 +66,7 @@ final class WriterGate
      *
      * @return bool false when the time ran out; true when the caller may go on, with the gate or without a usable one
      *
-     * @throws \Ibexa\DoctrineSchema\Database\Sqlite\HeldBySameProcessException
+     * @throws HeldBySameProcessException
      */
     public function acquire(float $deadline): bool
     {
@@ -135,8 +137,11 @@ final class WriterGate
     /**
      * @return bool|null null when the lock file cannot be locked at all
      */
-    private function waitInLine(float $start, float $handoffUntil, float $deadline): ?bool
-    {
+    private function waitInLine(
+        float $start,
+        float $handoffUntil,
+        float $deadline
+    ): ?bool {
         while (true) {
             $now = microtime(true);
             if ($now >= $handoffUntil) {

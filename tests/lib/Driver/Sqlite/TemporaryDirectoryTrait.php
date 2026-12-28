@@ -11,6 +11,7 @@ namespace Ibexa\Tests\DoctrineSchema\Driver\Sqlite;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use SplFileInfo;
 
 trait TemporaryDirectoryTrait
 {
@@ -35,7 +36,7 @@ trait TemporaryDirectoryTrait
                 new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
                 RecursiveIteratorIterator::CHILD_FIRST
             );
-            /** @var \SplFileInfo $file */
+            /** @var SplFileInfo $file */
             foreach ($files as $file) {
                 $file->isDir() && !$file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
             }

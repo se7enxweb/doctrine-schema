@@ -50,8 +50,11 @@ final class ProcessLocks
         return false;
     }
 
-    private static function has(string $type, int $inode, string $firstByte): bool
-    {
+    private static function has(
+        string $type,
+        int $inode,
+        string $firstByte
+    ): bool {
         // The requests of a threaded server share one process id
         $locks = PHP_ZTS ? false : @file('/proc/locks', FILE_IGNORE_NEW_LINES);
         if ($locks === false) {

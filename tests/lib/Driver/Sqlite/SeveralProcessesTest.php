@@ -49,8 +49,10 @@ final class SeveralProcessesTest extends TestCase
     /**
      * @dataProvider provideJournalModes
      */
-    public function testEverySaveIsStored(string $wal, string $mode): void
-    {
+    public function testEverySaveIsStored(
+        string $wal,
+        string $mode
+    ): void {
         for ($i = 0; $i < self::PROCESSES; ++$i) {
             $this->start('platform', 'save', $i, self::SAVES, $wal);
         }

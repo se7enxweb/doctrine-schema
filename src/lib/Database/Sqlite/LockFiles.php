@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\Sqlite;
 
+use const DIRECTORY_SEPARATOR;
+
 /**
  * Names the two lock files that queue the writers of a SQLite database.
  *
@@ -44,8 +46,11 @@ final class LockFiles
      *
      * @return string an empty string when there is no place for the file
      */
-    public static function path(string $database, string $suffix, string $lockDirectory = ''): string
-    {
+    public static function path(
+        string $database,
+        string $suffix,
+        string $lockDirectory = ''
+    ): string {
         if ($database === '') {
             return '';
         }

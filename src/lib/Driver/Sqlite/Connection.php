@@ -22,6 +22,8 @@ use PDOStatement;
 use ReturnTypeWillChange;
 use WeakReference;
 
+use const PHP_VERSION_ID;
+
 /**
  * A SQLite connection for several processes that save at the same time.
  *
@@ -54,10 +56,10 @@ final class Connection extends DoctrineConnection
     /** @var string */
     private $database;
 
-    /** @var \Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings */
+    /** @var SqliteSettings */
     private $settings;
 
-    /** @var \Ibexa\DoctrineSchema\Database\Sqlite\WriterGate */
+    /** @var WriterGate */
     private $gate;
 
     /** @var int */
@@ -87,7 +89,7 @@ final class Connection extends DoctrineConnection
      * @param array<int, mixed> $options
      * @param string $database the database file, all links resolved
      *
-     * @throws \Doctrine\DBAL\Driver\PDO\Exception
+     * @throws Exception
      */
     public function __construct(
         string $dsn,
@@ -149,11 +151,14 @@ final class Connection extends DoctrineConnection
     /**
      * @param mixed ...$fetchModeArgs
      *
-     * @return \PDOStatement
+     * @return PDOStatement
      */
     #[ReturnTypeWillChange]
-    public function query(?string $query = null, ?int $fetchMode = null, ...$fetchModeArgs)
-    {
+    public function query(
+        ?string $query = null,
+        ?int $fetchMode = null,
+        ...$fetchModeArgs
+    ) {
         $arguments = func_get_args();
         $statement = $this->run(StatementKind::of((string)$query), function () use ($arguments): PDOStatement {
             return parent::query(...$arguments);
@@ -264,10 +269,13 @@ final class Connection extends DoctrineConnection
      *
      * @return mixed
      *
-     * @throws \Doctrine\DBAL\Driver\PDO\Exception
+     * @throws Exception
      */
-    public function run(string $kind, callable $execute, string $sql)
-    {
+    public function run(
+        string $kind,
+        callable $execute,
+        string $sql
+    ) {
         if ($this->aborted !== null && $kind !== StatementKind::READ) {
             if ($kind === StatementKind::ROLLBACK_TO) {
                 // rolled back already, together with the whole transaction
@@ -374,8 +382,10 @@ final class Connection extends DoctrineConnection
      *
      * @return mixed
      */
-    private function takeWriteLock(float $deadline, callable $execute)
-    {
+    private function takeWriteLock(
+        float $deadline,
+        callable $execute
+    ) {
         try {
             return $this->retryWhileBusy(min($deadline, microtime(true) + self::FIRST_WAIT), $execute);
         } catch (PDOException $e) {
@@ -391,8 +401,10 @@ final class Connection extends DoctrineConnection
         return $this->retryWhileBusy($deadline, $execute);
     }
 
-    private function queueUp(float $deadline, string $timeoutMessage): void
-    {
+    private function queueUp(
+        float $deadline,
+        string $timeoutMessage
+    ): void {
         try {
             $mayGoOn = $this->gate->acquire($deadline);
         } catch (HeldBySameProcessException $e) {
@@ -412,8 +424,10 @@ final class Connection extends DoctrineConnection
      *
      * @return mixed
      */
-    private function retryWhileBusy(float $deadline, callable $execute)
-    {
+    private function retryWhileBusy(
+        float $deadline,
+        callable $execute
+    ) {
         $tries = 0;
         try {
             while (true) {
@@ -469,8 +483,10 @@ final class Connection extends DoctrineConnection
     /**
      * Follows the transactions that are begun and ended by SQL, not by beginTransaction().
      */
-    private function noticeTransactionSql(string $kind, string $sql): void
-    {
+    private function noticeTransactionSql(
+        string $kind,
+        string $sql
+    ): void {
         if ($kind === StatementKind::BEGIN) {
             $this->openedBySql = '';
         } elseif ($kind === StatementKind::END) {
@@ -526,8 +542,10 @@ final class Connection extends DoctrineConnection
      * Changes a database that is still in the older rollback mode to WAL, once: the mode is kept in the file. Readers
      * and the writer then no longer block each other. Whatever stands against it leaves the database as it is.
      */
-    private function useWal(string $database, LocalDisk $localDisk): void
-    {
+    private function useWal(
+        string $database,
+        LocalDisk $localDisk
+    ): void {
         $setting = $this->settings->getWal();
         if ($setting === SqliteSettings::WAL_OFF) {
             return;
@@ -593,8 +611,10 @@ final class Connection extends DoctrineConnection
         );
     }
 
-    private static function failure(string $message, int $code = self::SQLITE_BUSY): Exception
-    {
+    private static function failure(
+        string $message,
+        int $code = self::SQLITE_BUSY
+    ): Exception {
         $exception = new PDOException($message);
         $exception->errorInfo = ['HY000', $code, $message];
 

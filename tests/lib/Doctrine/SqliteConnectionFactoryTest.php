@@ -10,6 +10,7 @@ namespace Ibexa\Tests\DoctrineSchema\Doctrine;
 
 use Doctrine\Bundle\DoctrineBundle\ConnectionFactory;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
+use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
@@ -156,8 +157,10 @@ final class SqliteConnectionFactoryTest extends TestCase
             /**
              * @param array<string, mixed> $schemaConfig
              */
-            public function __construct(string $directory, array $schemaConfig)
-            {
+            public function __construct(
+                string $directory,
+                array $schemaConfig
+            ) {
                 $this->directory = $directory;
                 $this->schemaConfig = $schemaConfig;
 
@@ -206,18 +209,18 @@ final class SqliteConnectionFactoryTest extends TestCase
     }
 
     /**
-     * @return \Doctrine\Bundle\DoctrineBundle\ConnectionFactory&object{created: \Doctrine\DBAL\Connection|null}
+     * @return ConnectionFactory&object{created: Connection|null}
      */
     private function createRecordingFactory(): ConnectionFactory
     {
         return new class([]) extends ConnectionFactory {
-            /** @var \Doctrine\DBAL\Connection|null */
+            /** @var Connection|null */
             public $created;
 
             public function createConnection(
                 array $params,
                 ?Configuration $config = null,
-                ?\Doctrine\Common\EventManager $eventManager = null,
+                ?EventManager $eventManager = null,
                 array $mappingTypes = []
             ) {
                 return $this->created = parent::createConnection($params, $config, $eventManager, $mappingTypes);

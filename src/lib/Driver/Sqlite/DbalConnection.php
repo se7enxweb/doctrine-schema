@@ -25,7 +25,7 @@ final class DbalConnection extends Connection
     /**
      * @return bool
      *
-     * @throws \Doctrine\DBAL\Exception a LockWaitTimeoutException when other writers were busy all the time
+     * @throws Exception a LockWaitTimeoutException when other writers were busy all the time
      */
     public function beginTransaction()
     {
@@ -44,7 +44,7 @@ final class DbalConnection extends Connection
     /**
      * @return bool
      *
-     * @throws \Doctrine\DBAL\Exception
+     * @throws Exception
      */
     public function commit()
     {

@@ -20,14 +20,14 @@ use WeakReference;
  */
 final class Statement extends DoctrineStatement
 {
-    /** @var \WeakReference<\Ibexa\DoctrineSchema\Driver\Sqlite\Connection> weak, or neither would ever be freed */
+    /** @var WeakReference<Connection> weak, or neither would ever be freed */
     private $connection;
 
     /** @var string|null */
     private $kind;
 
     /**
-     * @param \WeakReference<\Ibexa\DoctrineSchema\Driver\Sqlite\Connection> $connection
+     * @param WeakReference<Connection> $connection
      */
     protected function __construct(WeakReference $connection)
     {

@@ -67,8 +67,10 @@ class DoctrineSchemaExtension extends Extension
     /**
      * @param array<string, mixed> $config
      */
-    private function registerSqliteDriver(array $config, ContainerBuilder $container): void
-    {
+    private function registerSqliteDriver(
+        array $config,
+        ContainerBuilder $container
+    ): void {
         if (!class_exists(ConnectionFactory::class)) {
             return;
         }

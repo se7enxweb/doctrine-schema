@@ -15,6 +15,4 @@ use RuntimeException;
  *
  * @internal
  */
-final class HeldBySameProcessException extends RuntimeException
-{
-}
+final class HeldBySameProcessException extends RuntimeException {}
