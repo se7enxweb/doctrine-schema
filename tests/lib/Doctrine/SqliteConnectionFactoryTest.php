@@ -23,6 +23,7 @@ use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use Ibexa\Tests\DoctrineSchema\Driver\Sqlite\TemporaryDirectoryTrait;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use ReflectionMethod;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -131,9 +132,12 @@ final class SqliteConnectionFactoryTest extends TestCase
         }
 
         $path = $this->createTemporaryDirectory() . '/data.db';
-        $connection = (new ReflectionClass(Connection::class))->newLazyProxy(
+        // this line supports PHP 8.3 too, whose reflection does not have the method
+        $connection = (new ReflectionMethod(ReflectionClass::class, 'newLazyProxy'))->invoke(
+            new ReflectionClass(Connection::class),
             fn (): Connection => $this->createConnection(['driver' => 'pdo_sqlite', 'path' => $path])
         );
+        self::assertInstanceOf(Connection::class, $connection);
 
         self::assertTrue($this->isWriterQueued($connection, $path));
     }
