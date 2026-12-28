@@ -283,6 +283,129 @@ final class ConnectionTest extends TestCase
         self::assertSame(['second level'], $this->names($this->connect()));
     }
 
+    public function testARollbackToASavepointBeforeTheFirstStatement(): void
+    {
+        $connection = $this->connect();
+        $connection->beginTransaction();
+        $connection->createSavepoint('one');
+        $connection->createSavepoint('two');
+        $connection->rollbackSavepoint('one');
+        self::assertTrue($connection->isTransactionActive());
+
+        // as in SQLite, "one" is still there and "two" is not
+        $connection->insert('saved', ['name' => 'undone']);
+        try {
+            $connection->rollbackSavepoint('two');
+            self::fail('The savepoint had ended.');
+        } catch (DbalDriverException $e) {
+            self::assertStringContainsString('no such savepoint', $e->getMessage());
+        }
+        $connection->rollbackSavepoint('one');
+        $connection->insert('saved', ['name' => 'kept']);
+        $connection->commit();
+
+        self::assertSame(['kept'], $this->names($this->connect()));
+    }
+
+    public function testAReleaseBeforeTheFirstStatement(): void
+    {
+        $connection = $this->connect();
+        $connection->beginTransaction();
+        $connection->createSavepoint('one');
+        $connection->createSavepoint('two');
+        $connection->createSavepoint('three');
+        $connection->releaseSavepoint('two');
+
+        // as in SQLite, the later ones end with it; "one" is still there
+        $connection->insert('saved', ['name' => 'undone']);
+        foreach (['two', 'three'] as $ended) {
+            try {
+                $connection->rollbackSavepoint($ended);
+                self::fail('The savepoint had ended.');
+            } catch (DbalDriverException $e) {
+                self::assertStringContainsString('no such savepoint', $e->getMessage());
+            }
+        }
+        $connection->rollbackSavepoint('one');
+        $connection->commit();
+
+        // nothing of it is left for the next transaction
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'kept']);
+        try {
+            $connection->rollbackSavepoint('one');
+            self::fail('The savepoint was one of the transaction before.');
+        } catch (DbalDriverException $e) {
+            self::assertStringContainsString('no such savepoint', $e->getMessage());
+        }
+        $connection->commit();
+
+        self::assertSame(['kept'], $this->names($this->connect()));
+    }
+
+    public function testAFailedStartLeavesNothingOfTheSavepoints(): void
+    {
+        $connection = $this->connect(new SqliteSettings(true, 'on', '', 1, 1, 100, 100));
+        $holder = new PDO('sqlite:' . $this->path);
+        $holder->exec('BEGIN IMMEDIATE');
+
+        $connection->beginTransaction();
+        $connection->createSavepoint('one');
+        try {
+            $connection->insert('saved', ['name' => 'refused']);
+            self::fail('The lock was taken.');
+        } catch (LockWaitTimeoutException $e) {
+        }
+        self::assertTrue($this->isInTransaction($connection), 'For Doctrine it is open until it is rolled back.');
+        $holder->exec('COMMIT');
+
+        // the queue and the write lock are free for others although this one has not been rolled back
+        $this->connect(new SqliteSettings(true, 'on', '', 1, 1, 100, 100))->insert('saved', ['name' => 'other']);
+
+        $connection->rollbackSavepoint('one');
+        try {
+            $connection->insert('saved', ['name' => 'alone']);
+            self::fail('A part of the transaction was written.');
+        } catch (DbalDriverException $e) {
+            self::assertStringContainsString('must be rolled back', $e->getMessage());
+        }
+        $connection->rollBack();
+
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'next']);
+        try {
+            $connection->rollbackSavepoint('one');
+            self::fail('The savepoint was one of the transaction before.');
+        } catch (DbalDriverException $e) {
+            self::assertStringContainsString('no such savepoint', $e->getMessage());
+        }
+        $connection->commit();
+        self::assertSame(['other', 'next'], $this->names($this->connect()));
+    }
+
+    /**
+     * Only a read inside a transaction takes the write lock, see testTheWriteLockIsTakenWithTheFirstStatement().
+     */
+    public function testReadingWithoutATransactionTakesNoWriteLock(): void
+    {
+        $connection = $this->connect(new SqliteSettings(true, 'on', '', 1, 1, 100, 100));
+        $connection->insert('saved', ['name' => 'a']);
+        $other = $this->connect(new SqliteSettings(true, 'on', '', 1, 1, 100, 100));
+
+        // nobody else's transaction is in the way
+        $other->beginTransaction();
+        $other->insert('saved', ['name' => 'b']);
+        self::assertSame(['a'], $this->names($connection));
+        $other->commit();
+
+        // and a read that is not finished is in nobody's way
+        $result = $connection->executeQuery('SELECT name FROM saved');
+        self::assertSame('a', $result->fetchOne());
+        $other->insert('saved', ['name' => 'c']);
+        $result->free();
+        self::assertSame(['a', 'b', 'c'], $this->names($connection));
+    }
+
     public function testNestedTransactionsAreSavepoints(): void
     {
         $connection = $this->connect();
