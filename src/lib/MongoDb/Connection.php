@@ -42,6 +42,8 @@ final class Connection
     private const TRANSACTION_TOO_LONG = 290;
     private const NAMESPACE_NOT_FOUND = 26;
     private const COMMIT_ATTEMPTS = 5;
+    private const LOCK_ATTEMPTS = 50;
+    private const LOCK_WAIT_MICROSECONDS = 100000;
 
     private const TYPE_MAP = ['root' => 'array', 'document' => 'array', 'array' => 'array'];
 
@@ -62,6 +64,9 @@ final class Connection
 
     /** @var bool */
     private $rollbackOnly = false;
+
+    /** @var bool whether the active transaction has written anything */
+    private $hasWritten = false;
 
     /** @var bool|null */
     private $transactionsSupported;
@@ -359,22 +364,66 @@ final class Connection
 
             try {
                 $session = $this->getManager()->startSession();
-                $session->startTransaction(
-                    [
-                        'readConcern' => new ReadConcern(ReadConcern::SNAPSHOT),
-                        'writeConcern' => new WriteConcern(WriteConcern::MAJORITY),
-                        'readPreference' => $this->getPrimary(),
-                    ]
-                );
+                $this->startTransaction($session);
             } catch (DriverException $e) {
                 throw $this->convert($e);
             }
 
             $this->session = $session;
-            $this->rollbackOnly = false;
         }
 
         ++$this->transactionLevel;
+    }
+
+    private function startTransaction(Session $session): void
+    {
+        $session->startTransaction(
+            [
+                'readConcern' => new ReadConcern(ReadConcern::SNAPSHOT),
+                'writeConcern' => new WriteConcern(WriteConcern::MAJORITY),
+                'readPreference' => $this->getPrimary(),
+            ]
+        );
+        $this->rollbackOnly = false;
+        $this->hasWritten = false;
+    }
+
+    /**
+     * An update that waits for another transaction to end, as SELECT ... FOR UPDATE does in SQL.
+     *
+     * MongoDB refuses it at once. While the active transaction has written nothing, it can start again without a loss,
+     * and it then reads what the other one stored. After a write, the refusal comes out as with every update.
+     *
+     * @param array<string, mixed> $filter
+     * @param array<int|string, mixed> $update
+     */
+    public function updateWhenFree(
+        string $collection,
+        array $filter,
+        array $update
+    ): int {
+        for ($attempt = 1; ; ++$attempt) {
+            $session = $this->isTransactionActive() && !$this->hasWritten && !$this->rollbackOnly
+                ? $this->session
+                : null;
+            try {
+                return $this->update($collection, $filter, $update);
+            } catch (TransactionConflictException $e) {
+                if ($session === null || $attempt === self::LOCK_ATTEMPTS) {
+                    throw $e;
+                }
+            }
+
+            usleep(self::LOCK_WAIT_MICROSECONDS);
+            try {
+                if ($session->isInTransaction()) {
+                    $session->abortTransaction();
+                }
+                $this->startTransaction($session);
+            } catch (DriverException $e) {
+                throw $this->convert($e);
+            }
+        }
     }
 
     public function commit(): void
@@ -466,6 +515,7 @@ final class Connection
         BulkWrite $bulk
     ): array {
         return $this->guard(function () use ($collection, $bulk): array {
+            $this->hasWritten = true;
             $options = $this->session !== null
                 ? ['session' => $this->session]
                 : ['writeConcern' => new WriteConcern(WriteConcern::MAJORITY)];

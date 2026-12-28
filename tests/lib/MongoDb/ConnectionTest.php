@@ -268,6 +268,63 @@ final class ConnectionTest extends BaseMongoDbTestCase
         $single->beginTransaction();
     }
 
+    public function testAnUpdateWaitsForAnotherTransaction(): void
+    {
+        if (!function_exists('pcntl_fork') || !function_exists('pcntl_exec')) {
+            self::markTestSkipped('Needs the PHP extension pcntl');
+        }
+        $processId = pcntl_fork();
+        if ($processId === 0) {
+            try {
+                $this->connection->beginTransaction();
+                $this->connection->update('ezsection', ['id' => 1], ['$set' => ['name' => 'Child']]);
+                $this->connect()->insert('ezsection', ['id' => 99]);
+                sleep(1);
+                $this->connection->commit();
+                $command = 'exit 0';
+            } catch (Throwable $e) {
+                $command = 'exit 1';
+            }
+            pcntl_exec('/bin/sh', ['-c', $command]);
+        }
+
+        for ($i = 0; $i < 100 && $this->connection->count('ezsection', ['id' => 99]) === 0; ++$i) {
+            usleep(50000);
+        }
+        $this->connection->beginTransaction();
+        self::assertSame('Standard', $this->connection->findOne('ezsection', ['id' => 1])['name'] ?? null);
+        self::assertSame(
+            1,
+            $this->connection->updateWhenFree('ezsection', ['id' => 1], ['$set' => ['identifier' => 'parent']])
+        );
+        self::assertSame(
+            ['id' => 1, 'name' => 'Child', 'identifier' => 'parent'],
+            $this->connection->findOne('ezsection', ['id' => 1])
+        );
+        $this->connection->commit();
+        pcntl_waitpid($processId, $status);
+        self::assertSame(0, pcntl_wexitstatus($status));
+    }
+
+    public function testNothingIsRepeatedAfterAWrite(): void
+    {
+        $other = $this->connect();
+        $other->beginTransaction();
+        $other->update('ezsection', ['id' => 1], ['$set' => ['name' => 'Other']]);
+
+        $this->connection->beginTransaction();
+        $this->connection->insert('ezsection', ['id' => 4]);
+        try {
+            $this->connection->updateWhenFree('ezsection', ['id' => 1], ['$set' => ['name' => 'Second']]);
+            self::fail('The transaction would have lost its first write');
+        } catch (TransactionConflictException $e) {
+            $this->assertCommitIsRefused();
+        }
+        $this->connection->rollBack();
+        $other->commit();
+        self::assertSame(3, $this->connection->count('ezsection'));
+    }
+
     public function testForkedProcessHasAConnectionOfItsOwn(): void
     {
         if (!function_exists('pcntl_fork') || !function_exists('pcntl_exec')) {
