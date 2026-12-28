@@ -465,21 +465,28 @@ final class ConnectionTest extends TestCase
         $connection->commit();
         $connection->close();
 
-        // now as the web server's user
-        self::assertTrue(posix_seteuid($user));
-        try {
+        $save = function (string $name) use ($settings, $lockDirectory): array {
             $gate = new WriterGate($this->path, $lockDirectory);
-            self::assertTrue($gate->acquire(microtime(true)));
-            self::assertTrue($gate->isHeld(), 'The user stands in the same queue.');
+            $inQueue = $gate->acquire(microtime(true)) && $gate->isHeld();
             $gate->release();
 
-            $web = $this->connect($settings);
-            $web->insert('saved', ['name' => 'web']);
-            self::assertSame(['root', 'web'], $this->names($web));
-            $web->close();
+            $connection = $this->connect($settings);
+            $connection->insert('saved', ['name' => $name]);
+            $names = $this->names($connection);
+            $connection->close();
+
+            return [$inQueue, $names];
+        };
+        // Root first: the other user may not be allowed to read the classes this needs
+        self::assertSame([true, ['root', 'root again']], $save('root again'));
+
+        self::assertTrue(posix_seteuid($user));
+        try {
+            $result = $save('web');
         } finally {
             posix_seteuid(0);
         }
+        self::assertSame([true, ['root', 'root again', 'web']], $result, 'The user saves, and stands in the same queue.');
     }
 
     public function testLockFilesAreNeverWiderThanTheDatabase(): void
