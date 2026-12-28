@@ -28,8 +28,10 @@ final class ConnectionSettings
     /** @var string */
     private $database;
 
-    private function __construct(string $uri, string $database)
-    {
+    private function __construct(
+        string $uri,
+        string $database
+    ) {
         if ($database === '' || preg_match('#[/\\\\. "$*<>:|?\x00]#', $database) === 1) {
             throw new InvalidArgumentException(
                 $database === ''
@@ -66,8 +68,10 @@ final class ConnectionSettings
      * @param array<string, mixed> $databaseSettings block DatabaseSettings of Exponential's site.ini
      * @param array<string, mixed> $wireSettings block MongoWireSettings of Exponential's site.ini
      */
-    public static function fromExponentialSettings(array $databaseSettings, array $wireSettings = []): self
-    {
+    public static function fromExponentialSettings(
+        array $databaseSettings,
+        array $wireSettings = []
+    ): self {
         $server = self::text($databaseSettings, 'Server');
         $port = (int)self::text($databaseSettings, 'Port');
         $user = self::text($databaseSettings, 'User');
@@ -159,8 +163,10 @@ final class ConnectionSettings
     /**
      * @param array<string, mixed> $settings
      */
-    private static function text(array $settings, string $name): string
-    {
+    private static function text(
+        array $settings,
+        string $name
+    ): string {
         return isset($settings[$name]) && is_scalar($settings[$name]) ? trim((string)$settings[$name]) : '';
     }
 }

@@ -13,6 +13,4 @@ use RuntimeException;
 /**
  * An operation on the MongoDB database failed.
  */
-class MongoDbException extends RuntimeException
-{
-}
+class MongoDbException extends RuntimeException {}

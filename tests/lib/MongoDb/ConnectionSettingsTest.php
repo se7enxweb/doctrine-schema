@@ -27,8 +27,10 @@ final class ConnectionSettingsTest extends TestCase
     }
 
     #[DataProvider('provideAddresses')]
-    public function testSupports(string $url, bool $expected): void
-    {
+    public function testSupports(
+        string $url,
+        bool $expected
+    ): void {
         self::assertSame($expected, ConnectionSettings::supports($url));
     }
 
@@ -75,8 +77,11 @@ final class ConnectionSettingsTest extends TestCase
      * @param array<string, mixed> $wire
      */
     #[DataProvider('provideExponentialSettings')]
-    public function testExponentialSettings(array $database, array $wire, string $expected): void
-    {
+    public function testExponentialSettings(
+        array $database,
+        array $wire,
+        string $expected
+    ): void {
         $settings = ConnectionSettings::fromExponentialSettings($database, $wire);
 
         self::assertSame($expected, $settings->getUri());

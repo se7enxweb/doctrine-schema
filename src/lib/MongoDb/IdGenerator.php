@@ -40,16 +40,21 @@ final class IdGenerator
         $this->connection = $connection;
     }
 
-    public function next(string $collection, string $field = 'id'): int
-    {
+    public function next(
+        string $collection,
+        string $field = 'id'
+    ): int {
         return $this->reserve($collection, $field, 1)[0];
     }
 
     /**
      * @return int[] free ids that follow each other
      */
-    public function reserve(string $collection, string $field, int $number): array
-    {
+    public function reserve(
+        string $collection,
+        string $field,
+        int $number
+    ): array {
         if ($number < 1) {
             throw new InvalidArgumentException('At least one id has to be reserved');
         }
@@ -78,8 +83,10 @@ final class IdGenerator
         return range((int)$last - $number + 1, (int)$last);
     }
 
-    public function getCounterName(string $collection, string $field = 'id'): string
-    {
+    public function getCounterName(
+        string $collection,
+        string $field = 'id'
+    ): string {
         $name = $collection . '.' . $field;
 
         return self::COUNTER_NAMES[$name] ?? $name;
@@ -89,8 +96,11 @@ final class IdGenerator
      * A counter can be missing or too low after an import. $max only ever raises it, so two programs that do this at
      * the same time do not disturb each other.
      */
-    private function raiseToHighestId(string $counter, string $collection, string $field): void
-    {
+    private function raiseToHighestId(
+        string $counter,
+        string $collection,
+        string $field
+    ): void {
         // Numbers only: text sorts above every number
         $rows = $this->connection->runOutsideTransaction(
             [

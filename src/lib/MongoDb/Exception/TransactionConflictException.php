@@ -13,6 +13,4 @@ namespace Ibexa\DoctrineSchema\MongoDb\Exception;
  *
  * Nothing of the transaction was stored. The whole transaction can be tried again, never a part of it.
  */
-final class TransactionConflictException extends MongoDbException
-{
-}
+final class TransactionConflictException extends MongoDbException {}

@@ -15,7 +15,7 @@ use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionsNotSupportedException;
 use LogicException;
 use MongoDB\Driver\BulkWrite;
 use MongoDB\Driver\Command;
-use MongoDB\Driver\Cursor;
+use MongoDB\Driver\CursorInterface;
 use MongoDB\Driver\Exception\BulkWriteException;
 use MongoDB\Driver\Exception\Exception as DriverException;
 use MongoDB\Driver\Exception\RuntimeException as DriverRuntimeException;
@@ -78,8 +78,11 @@ final class Connection
      *
      * @return array<int, array<string, mixed>> documents without their _id
      */
-    public function find(string $collection, array $filter = [], array $options = []): array
-    {
+    public function find(
+        string $collection,
+        array $filter = [],
+        array $options = []
+    ): array {
         $projection = $options['projection'] ?? [];
         $options['projection'] = ['_id' => 0] + $projection;
 
@@ -100,8 +103,11 @@ final class Connection
      *
      * @return array<string, mixed>|null
      */
-    public function findOne(string $collection, array $filter = [], array $options = []): ?array
-    {
+    public function findOne(
+        string $collection,
+        array $filter = [],
+        array $options = []
+    ): ?array {
         $rows = $this->find($collection, $filter, ['limit' => 1] + $options);
 
         return $rows[0] ?? null;
@@ -113,8 +119,11 @@ final class Connection
      *
      * @return array<int, array<string, mixed>>
      */
-    public function aggregate(string $collection, array $pipeline, array $options = []): array
-    {
+    public function aggregate(
+        string $collection,
+        array $pipeline,
+        array $options = []
+    ): array {
         $command = new Command(
             ['aggregate' => $collection, 'pipeline' => $pipeline, 'cursor' => (object)[]] + $options
         );
@@ -129,8 +138,10 @@ final class Connection
     /**
      * @param array<string, mixed> $filter
      */
-    public function count(string $collection, array $filter = []): int
-    {
+    public function count(
+        string $collection,
+        array $filter = []
+    ): int {
         $rows = $this->aggregate(
             $collection,
             [['$match' => (object)$filter], ['$count' => 'number']]
@@ -142,16 +153,20 @@ final class Connection
     /**
      * @param array<string, mixed> $document
      */
-    public function insert(string $collection, array $document): void
-    {
+    public function insert(
+        string $collection,
+        array $document
+    ): void {
         $this->insertMany($collection, [$document]);
     }
 
     /**
      * @param array<int, array<string, mixed>> $documents
      */
-    public function insertMany(string $collection, array $documents): void
-    {
+    public function insertMany(
+        string $collection,
+        array $documents
+    ): void {
         if ($documents === []) {
             return;
         }
@@ -172,8 +187,11 @@ final class Connection
      *
      * @return int number of documents the filter found
      */
-    public function update(string $collection, array $filter, array $update): int
-    {
+    public function update(
+        string $collection,
+        array $filter,
+        array $update
+    ): int {
         $bulk = new BulkWrite();
         $bulk->update((object)$filter, $update, ['multi' => true]);
 
@@ -187,8 +205,10 @@ final class Connection
      *
      * @return int number of documents the filters found
      */
-    public function updateEach(string $collection, array $updates): int
-    {
+    public function updateEach(
+        string $collection,
+        array $updates
+    ): int {
         if ($updates === []) {
             return 0;
         }
@@ -207,8 +227,11 @@ final class Connection
      * @param array<string, mixed> $key must hold every field of a unique index
      * @param array<string, mixed> $fields
      */
-    public function upsert(string $collection, array $key, array $fields): void
-    {
+    public function upsert(
+        string $collection,
+        array $key,
+        array $fields
+    ): void {
         if ($key === [] || in_array(null, $key, true)) {
             throw new LogicException(
                 sprintf('A document of "%s" cannot be written without its complete key', $collection)
@@ -227,8 +250,10 @@ final class Connection
      *
      * @param array<string, mixed> $filter
      */
-    public function delete(string $collection, array $filter): int
-    {
+    public function delete(
+        string $collection,
+        array $filter
+    ): int {
         $bulk = new BulkWrite();
         $bulk->delete((object)$filter, ['limit' => false]);
 
@@ -256,8 +281,10 @@ final class Connection
     /**
      * @param array<int, array<string, mixed>> $indexes key, name, unique ... as the createIndexes command takes them
      */
-    public function createIndexes(string $collection, array $indexes): void
-    {
+    public function createIndexes(
+        string $collection,
+        array $indexes
+    ): void {
         if ($indexes === []) {
             return;
         }
@@ -425,8 +452,10 @@ final class Connection
     /**
      * @return array{matched: int, deleted: int}
      */
-    private function write(string $collection, BulkWrite $bulk): array
-    {
+    private function write(
+        string $collection,
+        BulkWrite $bulk
+    ): array {
         return $this->guard(function () use ($collection, $bulk): array {
             $options = $this->session !== null
                 ? ['session' => $this->session]
@@ -492,8 +521,10 @@ final class Connection
         return new MongoDbException($e->getMessage(), $code, $e);
     }
 
-    private function hasLabel(DriverException $e, string $label): bool
-    {
+    private function hasLabel(
+        DriverException $e,
+        string $label
+    ): bool {
         return $e instanceof DriverRuntimeException && $e->hasErrorLabel($label);
     }
 
@@ -516,7 +547,7 @@ final class Connection
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function toRows(Cursor $cursor): array
+    private function toRows(CursorInterface $cursor): array
     {
         $cursor->setTypeMap(self::TYPE_MAP);
 

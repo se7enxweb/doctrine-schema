@@ -11,6 +11,4 @@ namespace Ibexa\DoctrineSchema\MongoDb\Exception;
 /**
  * A document with the same key exists already.
  */
-final class DuplicateKeyException extends MongoDbException
-{
-}
+final class DuplicateKeyException extends MongoDbException {}
