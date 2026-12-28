@@ -186,6 +186,34 @@ final class ConnectionTest extends BaseMongoDbTestCase
         self::assertSame(4, $this->connection->count('ezsection'), 'The connection works on after a failure');
     }
 
+    public function testATransactionThatTakesTooLong(): void
+    {
+        $url = substr($this->url, 0, (int)strrpos($this->url, '/')) . '/admin';
+        $admin = new Connection(ConnectionSettings::fromUrl($url));
+        $parameter = 'transactionLifetimeLimitSeconds';
+        $limit = $admin->runOutsideTransaction(['getParameter' => 1, $parameter => 1])[0][$parameter];
+        $admin->runOutsideTransaction(['setParameter' => 1, $parameter => 1]);
+
+        $message = null;
+        try {
+            $this->connection->beginTransaction();
+            $this->connection->insert('ezsection', ['id' => 4]);
+            for ($second = 0; $second < 20 && $message === null; ++$second) {
+                sleep(1);
+                $this->connection->count('ezsection');
+            }
+        } catch (TransactionConflictException $e) {
+            $message = $e->getMessage();
+        } finally {
+            $admin->runOutsideTransaction(['setParameter' => 1, $parameter => $limit]);
+        }
+
+        self::assertStringContainsString('longer than the server allows', (string)$message);
+        $this->assertCommitIsRefused();
+        $this->connection->rollBack();
+        self::assertSame(3, $this->connection->count('ezsection'));
+    }
+
     public function testTwoTransactionsOnTheSameDocument(): void
     {
         $other = $this->connect();

@@ -39,6 +39,7 @@ final class Connection
     private const DUPLICATE_KEY = 11000;
     private const WRITE_CONFLICT = 112;
     private const NO_SUCH_TRANSACTION = 251;
+    private const TRANSACTION_TOO_LONG = 290;
     private const NAMESPACE_NOT_FOUND = 26;
     private const COMMIT_ATTEMPTS = 5;
 
@@ -517,11 +518,16 @@ final class Connection
         if (
             $code === self::WRITE_CONFLICT
             || $code === self::NO_SUCH_TRANSACTION
+            || $code === self::TRANSACTION_TOO_LONG
             || $this->hasLabel($e, 'TransientTransactionError')
         ) {
+            $reason = $code === self::NO_SUCH_TRANSACTION || $code === self::TRANSACTION_TOO_LONG
+                ? 'The database ended the transaction, nothing was saved. Either it took longer than the server ' .
+                    'allows (transactionLifetimeLimitSeconds), or another program changed the same content. '
+                : 'Another program changed the same content at the same time, nothing was saved. Try again. ';
+
             return new TransactionConflictException(
-                'Another program changed the same content at the same time, nothing was saved. Try again. ' .
-                $e->getMessage(),
+                $reason . $e->getMessage(),
                 $code,
                 $e
             );
