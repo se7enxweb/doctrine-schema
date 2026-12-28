@@ -47,11 +47,50 @@ final class OracleSqlTranslatorTest extends TestCase
         ];
         yield 'comparison with an empty text' => [
             "SELECT id FROM t WHERE a = '' AND b <> ''",
-            'SELECT id FROM t WHERE a  IS NULL AND b  IS NOT NULL',
+            'SELECT id FROM t WHERE a IS NULL AND b IS NOT NULL',
         ];
         yield 'an empty text as a value' => [
             "UPDATE t SET a = '' WHERE b = ''",
-            "UPDATE t SET a = '' WHERE b  IS NULL",
+            "UPDATE t SET a = '' WHERE b IS NULL",
+        ];
+        yield 'another text than this one' => [
+            "SELECT id FROM t WHERE t.a <> 'x' AND b < 'x' AND c >= 'x'",
+            "SELECT id FROM t WHERE (t.a <> 'x' OR t.a IS NULL) AND (b < 'x' OR b IS NULL) AND c >= 'x'",
+        ];
+        yield 'another number than this one' => [
+            'SELECT id FROM t WHERE a != 5 AND b NOT IN (1, 2)',
+            'SELECT id FROM t WHERE a <> 5 AND b NOT IN (1, 2)',
+        ];
+        yield 'a calculated text' => [
+            "SELECT id FROM t WHERE LOWER(a) || b <> 'x'",
+            "SELECT id FROM t WHERE (LOWER(a) || b <> 'x' OR LOWER(a) || b IS NULL)",
+        ];
+        yield 'the text of a CASE' => [
+            "SELECT id FROM t WHERE CASE WHEN a = '' THEN b ELSE c END <> 'x'",
+            "SELECT id FROM t WHERE (CASE WHEN a IS NULL THEN b ELSE c END <> 'x'"
+            . ' OR CASE WHEN a IS NULL THEN b ELSE c END IS NULL)',
+        ];
+        yield 'the text stands first' => [
+            "SELECT id FROM t WHERE '' = a AND 'x' <> b AND 'x' < c",
+            "SELECT id FROM t WHERE a IS NULL AND (b <> 'x' OR b IS NULL) AND c > 'x'",
+        ];
+        yield 'texts in a list' => [
+            "SELECT id FROM t WHERE a IN ('x', '') AND b NOT IN ('x', 'y') AND c NOT IN ('x', '') AND d IN ('')",
+            "SELECT id FROM t WHERE (a IN ('x') OR a IS NULL) AND (b NOT IN ('x', 'y') OR b IS NULL)"
+            . " AND (c NOT IN ('x') AND c IS NOT NULL) AND d IS NULL",
+        ];
+        yield 'patterns' => [
+            "SELECT id FROM t WHERE a LIKE 'x%' ESCAPE '\\' AND b NOT LIKE 'x%' AND c LIKE '%'",
+            "SELECT id FROM t WHERE a LIKE 'x%' ESCAPE '\\' AND (b NOT LIKE 'x%' OR b IS NULL)"
+            . " AND (c LIKE '%' OR c IS NULL)",
+        ];
+        yield 'the opposite of a comparison' => [
+            "SELECT id FROM t WHERE NOT (a = 'x' OR b = 1)",
+            "SELECT id FROM t WHERE NOT ((a = 'x' AND a IS NOT NULL) OR b = 1)",
+        ];
+        yield 'two columns' => [
+            'SELECT id FROM t WHERE a <> b AND c IN (SELECT d FROM u)',
+            'SELECT id FROM t WHERE a <> b AND c IN (SELECT d FROM u)',
         ];
         yield 'alias of a table' => [
             'SELECT 1 FROM (SELECT x.id AS y FROM t AS x INNER JOIN u AS z ON z.id = x.id) as V',
@@ -106,10 +145,97 @@ final class OracleSqlTranslatorTest extends TestCase
 
         self::assertSame(['x' => 'b_x', 1 => 'p1', 2 => 'p2'], $sql->getBindNames());
         self::assertSame(
-            'UPDATE t SET a = :b_x WHERE b  IS NULL AND c  IS NOT NULL AND d = :p2',
-            $sql->toSql(['x' => true, 1 => true])
+            'UPDATE t SET a = :b_x WHERE b IS NULL AND c IS NOT NULL AND d = :p2',
+            $sql->toSql(['x' => '', 1 => ''])
         );
-        self::assertSame(['x' => 'b_x', 2 => 'p2'], $sql->getBindNames(['x' => true, 1 => true]));
+        self::assertSame(['x' => 'b_x', 2 => 'p2'], $sql->getBindNames(['x' => '', 1 => '']));
+    }
+
+    public function testParameterWithAText(): void
+    {
+        $sql = (new OracleSqlTranslator())->translate('SELECT id FROM t WHERE a <> :x AND b | ? <> ?');
+
+        self::assertSame(
+            'SELECT id FROM t WHERE a <> :b_x AND (b + :p1 - BITAND(b, :p1)) <> :p2',
+            $sql->toSql()
+        );
+        self::assertSame(
+            'SELECT id FROM t WHERE (a <> :b_x OR a IS NULL) AND (b + :p1 - BITAND(b, :p1)) <> :p2',
+            $sql->toSql(['x' => 'y'])
+        );
+        self::assertSame(
+            'SELECT id FROM t WHERE (DBMS_LOB.COMPARE(TO_CLOB(a), TO_CLOB(:b_x)) <> 0 OR a IS NULL)'
+            . ' AND (b + :p1 - BITAND(b, :p1)) <> :p2',
+            $sql->toSql(['x' => str_repeat('y', 4001)])
+        );
+    }
+
+    public function testEachRowOfAnInsertIsAStatement(): void
+    {
+        $sql = (new OracleSqlTranslator())->translate("INSERT INTO t (a, size) VALUES (?, '),('), (?, ?)");
+
+        self::assertSame("INSERT INTO t (a, \"SIZE\") VALUES (:p1, '),(')", $sql->toSql());
+        self::assertCount(1, $sql->furtherRows);
+        self::assertSame('INSERT INTO t (a, "SIZE") VALUES (:p2, :p3)', $sql->furtherRows[0]->toSql());
+        self::assertSame([2 => 'p2', 3 => 'p3'], $sql->furtherRows[0]->getBindNames());
+        self::assertSame('T', $sql->furtherRows[0]->insertTable);
+    }
+
+    #[DataProvider('provideStatementsWithLongTexts')]
+    public function testLongTexts(
+        string $sql,
+        string $expected
+    ): void {
+        $translator = new OracleSqlTranslator();
+
+        self::assertSame(
+            $expected,
+            $translator->translate($sql, ['T' => ['BODY' => true], 'OTHER' => ['A' => true]])->toSql()
+        );
+        // kept for the next time
+        self::assertSame($expected, $translator->translate($sql)->toSql());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideStatementsWithLongTexts(): iterable
+    {
+        yield 'comparison' => [
+            "SELECT a FROM t WHERE t.body = 'x' AND a = 'x' AND body <> ''",
+            "SELECT a FROM t WHERE DBMS_LOB.COMPARE(TO_CLOB(t.body), TO_CLOB('x')) = 0 AND a = 'x'"
+            . ' AND body IS NOT NULL',
+        ];
+        yield 'list' => [
+            "SELECT a FROM t WHERE body IN ('x', 'y')",
+            "SELECT a FROM t WHERE (DBMS_LOB.COMPARE(TO_CLOB(body), TO_CLOB('x')) = 0"
+            . " OR DBMS_LOB.COMPARE(TO_CLOB(body), TO_CLOB('y')) = 0)",
+        ];
+        yield 'two columns' => [
+            'SELECT a FROM t INNER JOIN u ON u.a = t.body',
+            'SELECT a FROM t INNER JOIN u ON DBMS_LOB.COMPARE(TO_CLOB(u.a), TO_CLOB(t.body)) = 0',
+        ];
+        yield 'pattern' => [
+            "SELECT a FROM t WHERE body LIKE 'x%'",
+            "SELECT a FROM t WHERE body LIKE 'x%'",
+        ];
+        yield 'order' => [
+            'SELECT body AS long_text FROM t ORDER BY t.body DESC, long_text, a',
+            'SELECT body AS long_text FROM t'
+            . ' ORDER BY DBMS_LOB.SUBSTR(t.body, 1000, 1) DESC, DBMS_LOB.SUBSTR(long_text, 1000, 1), a',
+        ];
+        yield 'different rows' => [
+            'SELECT DISTINCT a, t.body FROM t ORDER BY t.body',
+            'SELECT DISTINCT a, TO_CHAR(t.body) AS body FROM t ORDER BY TO_CHAR(t.body)',
+        ];
+        yield 'number of different texts' => [
+            'SELECT COUNT(DISTINCT t.body) FROM t',
+            'SELECT COUNT(DISTINCT TO_CHAR(t.body)) FROM t',
+        ];
+        yield 'groups' => [
+            'SELECT COUNT(*), body AS x FROM t GROUP BY body',
+            'SELECT COUNT(*), TO_CHAR(body) AS x FROM t GROUP BY TO_CHAR(body)',
+        ];
     }
 
     public function testColumnNamesKeepTheCaseOfTheStatement(): void

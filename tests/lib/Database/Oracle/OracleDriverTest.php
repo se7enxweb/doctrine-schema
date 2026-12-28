@@ -11,6 +11,7 @@ namespace Ibexa\Tests\DoctrineSchema\Database\Oracle;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
@@ -152,6 +153,122 @@ final class OracleDriverTest extends TestCase
             $connection->fetchFirstColumn('SELECT name FROM ds_parent WHERE action <> :empty', ['empty' => ''])
         );
         self::assertSame('', $connection->fetchOne("SELECT action FROM ds_parent WHERE name = 'a'"));
+    }
+
+    /**
+     * Rows without a text count as rows with another text, as on every other database.
+     */
+    public function testComparisonsKnowTheEmptyText(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'empty', 'action' => '', 'parent_id' => null]);
+        $connection->insert('ds_parent', ['name' => 'x', 'action' => 'x', 'parent_id' => 1]);
+        $connection->insert('ds_parent', ['name' => 'y', 'action' => 'y', 'parent_id' => 2]);
+
+        foreach (
+            [
+                ["action <> 'x'", ['empty', 'y']],
+                ['action <> :text', ['empty', 'y']],
+                ['NOT (action = :text)', ['empty', 'y']],
+                ['action NOT IN (:text)', ['empty', 'y']],
+                ["action NOT IN (:text, '')", ['y']],
+                ["action IN (:text, '')", ['empty', 'x']],
+                ['action NOT LIKE :text', ['empty', 'y']],
+                ["action LIKE '%'", ['empty', 'x', 'y']],
+                ['LOWER(action) < :text', ['empty']],
+                // nothing known about the number stays nothing known
+                ['parent_id <> 1', ['y']],
+                ['NOT (parent_id = 1)', ['y']],
+            ] as [$condition, $names]
+        ) {
+            self::assertSame(
+                $names,
+                $connection->fetchFirstColumn(
+                    "SELECT name FROM ds_parent WHERE $condition ORDER BY name",
+                    str_contains($condition, ':text') ? ['text' => 'x'] : []
+                ),
+                $condition
+            );
+        }
+    }
+
+    public function testLongTextsAreComparedSortedAndGrouped(): void
+    {
+        $connection = $this->getConnection();
+        $long = str_repeat("\u{e4}", 3000);
+        foreach (['c' => 'b', 'b' => 'c', 'a' => 'b', 'd' => '', 'e' => $long . '1', 'f' => $long . '2'] as $name => $data) {
+            $connection->insert('ds_parent', ['name' => $name, 'data' => $data]);
+        }
+
+        self::assertSame(
+            ['a', 'c'],
+            $connection->fetchFirstColumn('SELECT name FROM ds_parent WHERE data = ? ORDER BY name', ['b'])
+        );
+        self::assertSame(
+            ['f'],
+            $connection->fetchFirstColumn('SELECT name FROM ds_parent WHERE data = ?', [$long . '2'])
+        );
+        self::assertSame(
+            ['b', 'd', 'e', 'f'],
+            $connection->fetchFirstColumn('SELECT name FROM ds_parent WHERE data <> :data ORDER BY name', ['data' => 'b'])
+        );
+        self::assertSame(
+            ['a', 'b', 'c'],
+            $connection->fetchFirstColumn("SELECT name FROM ds_parent WHERE data IN ('b', 'c') ORDER BY name")
+        );
+        self::assertSame(
+            ['a', 'c', 'b'],
+            $connection->fetchFirstColumn("SELECT name FROM ds_parent WHERE data LIKE '_' ORDER BY data, name")
+        );
+        self::assertSame(
+            ['b', 'c'],
+            $connection->fetchFirstColumn("SELECT DISTINCT p.data FROM ds_parent p WHERE p.data LIKE '_' ORDER BY p.data")
+        );
+        self::assertSame(
+            [['data' => 'b', 'number_of' => 2], ['data' => 'c', 'number_of' => 1]],
+            $connection->fetchAllAssociative(
+                "SELECT data, COUNT(*) AS number_of FROM ds_parent WHERE data LIKE '_' GROUP BY data ORDER BY data"
+            )
+        );
+        // a text too long for DISTINCT is an error, never a shorter text
+        $this->expectException(DriverException::class);
+        $connection->fetchFirstColumn('SELECT DISTINCT data FROM ds_parent');
+    }
+
+    public function testSeveralRowsInOneInsert(): void
+    {
+        $connection = $this->getConnection();
+        $sql = 'INSERT INTO ds_parent (name, size, data) VALUES (?, ?, NULL), (?, ?, ?), (?, 3, ?)';
+
+        self::assertSame(3, $connection->executeStatement($sql, ['a', 1, 'b', 2, str_repeat('x', 5000), 'c', 'c']));
+        self::assertSame(3, $connection->lastInsertId());
+        self::assertSame(
+            [[1, 'a', 1], [2, 'b', 2], [3, 'c', 3]],
+            $connection->fetchAllNumeric('SELECT id, name, size FROM ds_parent ORDER BY id')
+        );
+
+        // all rows or none, in a transaction and without one
+        foreach ([false, true] as $isInTransaction) {
+            if ($isInTransaction) {
+                $connection->beginTransaction();
+                $connection->insert('ds_parent', ['name' => 'before']);
+            }
+
+            try {
+                $connection->executeStatement("INSERT INTO ds_parent (name) VALUES ('d'), ('a')");
+                self::fail('The name exists already.');
+            } catch (UniqueConstraintViolationException) {
+                // expected
+            }
+
+            if ($isInTransaction) {
+                $connection->commit();
+            }
+            self::assertSame(
+                $isInTransaction ? ['a', 'b', 'before', 'c'] : ['a', 'b', 'c'],
+                $connection->fetchFirstColumn('SELECT name FROM ds_parent ORDER BY name')
+            );
+        }
     }
 
     public function testIdsCountOnAfterFixedIds(): void

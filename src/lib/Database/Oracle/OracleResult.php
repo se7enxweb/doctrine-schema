@@ -42,6 +42,7 @@ final class OracleResult implements Result
         private readonly mixed $statement,
         private readonly array $columnNames,
         private readonly bool $readsDictionary,
+        private readonly ?int $rowCount = null,
     ) {}
 
     public function fetchNumeric(): array|false
@@ -92,7 +93,7 @@ final class OracleResult implements Result
 
     public function rowCount(): int
     {
-        return (int)oci_num_rows($this->statement);
+        return $this->rowCount ?? (int)oci_num_rows($this->statement);
     }
 
     public function columnCount(): int

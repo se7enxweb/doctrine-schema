@@ -8,8 +8,10 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\Oracle;
 
+use Closure;
 use Doctrine\DBAL\Driver\Connection;
 use Doctrine\DBAL\Driver\Exception\NoIdentityValue;
+use Throwable;
 
 /**
  * @internal
@@ -48,7 +50,59 @@ final class OracleConnection implements Connection
 
     public function prepare(string $sql): OracleStatement
     {
-        return new OracleStatement($this, $this->translator->translate($sql));
+        return new OracleStatement($this, $sql, $this->translator->translate($sql));
+    }
+
+    /**
+     * The statement for tables where a long text (CLOB) is compared, sorted or grouped. Oracle refuses such a
+     * statement before it does anything, so only then the columns are looked up.
+     */
+    public function translateLongTexts(string $sql): ?OracleSql
+    {
+        $columns = [];
+        $rows = $this->query(
+            "SELECT TABLE_NAME, COLUMN_NAME FROM USER_TAB_COLUMNS WHERE DATA_TYPE IN ('CLOB', 'NCLOB')"
+        );
+        while (($row = $rows->fetchNumeric()) !== false) {
+            $columns[strtoupper((string)$row[0])][strtoupper((string)$row[1])] = true;
+        }
+
+        return $columns === [] ? null : $this->translator->translate($sql, $columns);
+    }
+
+    /**
+     * Runs several statements that stand for one: either all of them are done or none.
+     *
+     * @template T
+     *
+     * @param \Closure(): T $statements
+     *
+     * @return T
+     */
+    public function executeTogether(Closure $statements): mixed
+    {
+        if (!$this->isInTransaction) {
+            $this->beginTransaction();
+            try {
+                $result = $statements();
+                $this->commit();
+
+                return $result;
+            } catch (Throwable $e) {
+                $this->rollBack();
+
+                throw $e;
+            }
+        }
+
+        $this->exec('SAVEPOINT DS_TOGETHER');
+        try {
+            return $statements();
+        } catch (Throwable $e) {
+            $this->exec('ROLLBACK TO SAVEPOINT DS_TOGETHER');
+
+            throw $e;
+        }
     }
 
     public function query(string $sql): OracleResult
