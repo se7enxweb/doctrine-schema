@@ -1,0 +1,93 @@
+<?php
+
+/**
+ * @copyright Copyright (C) Ibexa AS. All rights reserved.
+ * @license For full copyright and license information view LICENSE file distributed with this source code.
+ */
+declare(strict_types=1);
+
+namespace Ibexa\DoctrineSchema\Database\DbPlatform;
+
+use Doctrine\DBAL\Configuration;
+use Doctrine\DBAL\Platforms\SQLServerPlatform;
+use Doctrine\DBAL\Schema\ForeignKeyConstraint;
+use Doctrine\DBAL\Schema\Identifier;
+use Doctrine\DBAL\Types\TextType;
+use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerMiddleware;
+
+/**
+ * SQL Server 2017 and later, Azure SQL Database and Azure SQL Managed Instance.
+ *
+ * - Every text is Unicode.
+ * - A text that is part of an index or a key has a length, since NVARCHAR(MAX) cannot be indexed.
+ *
+ * @internal
+ */
+final class SqlServerDbPlatform extends SQLServerPlatform implements DbPlatformInterface
+{
+    /** An index takes 1,700 bytes; this leaves room for the numbers beside the text. */
+    private const string INDEXED_TEXT_TYPE = 'NVARCHAR(840)';
+
+    public function getDriverName(): string
+    {
+        return 'sqlsrv';
+    }
+
+    public function configure(Configuration $dbalConfiguration): void
+    {
+        $dbalConfiguration->setMiddlewares([new SqlServerMiddleware(), ...$dbalConfiguration->getMiddlewares()]);
+    }
+
+    public function getClobTypeDeclarationSQL(array $column): string
+    {
+        return 'NVARCHAR(MAX)';
+    }
+
+    /**
+     * SQL Server allows one cascading path between two tables (error 1785). The ids of the repository never change,
+     * so the path of an update is the one to do without.
+     */
+    public function getAdvancedForeignKeyOptionsSQL(ForeignKeyConstraint $foreignKey): string
+    {
+        if (!$foreignKey->hasOption('onDelete')) {
+            return '';
+        }
+
+        $action = $this->getForeignKeyReferentialActionSQL($foreignKey->getOption('onDelete'));
+
+        return ' ON DELETE ' . $action;
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function _getCreateTableSQL(
+        string $name,
+        array $columns,
+        array $options = []
+    ): array {
+        $indexedColumns = array_fill_keys(array_map($this->normalizeName(...), $options['primary'] ?? []), true);
+        /** @var \Doctrine\DBAL\Schema\Index $index */
+        foreach ($options['indexes'] ?? [] as $index) {
+            $indexedColumns += array_fill_keys(array_map($this->normalizeName(...), $index->getColumns()), true);
+        }
+
+        foreach ($columns as $key => $column) {
+            if (
+                isset($indexedColumns[$this->normalizeName($column['name'])])
+                && $column['type'] instanceof TextType
+                && !isset($column['columnDefinition'])
+            ) {
+                $columns[$key]['columnDefinition'] = self::INDEXED_TEXT_TYPE
+                    . (empty($column['notnull']) ? ' NULL' : ' NOT NULL');
+            }
+        }
+
+        return array_values(parent::_getCreateTableSQL($name, $columns, $options));
+    }
+
+    private function normalizeName(string $name): string
+    {
+        return strtolower((new Identifier($name))->getName());
+    }
+}
