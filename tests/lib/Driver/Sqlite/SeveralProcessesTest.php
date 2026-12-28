@@ -191,14 +191,11 @@ final class SeveralProcessesTest extends TestCase
         $report = $this->finish()[0];
 
         self::assertSame(40, $report['in turn'], $this->errors());
-        self::assertNotSame('started', $report['platform inside exponential']);
+        self::assertStringContainsString('same process', $report['platform inside exponential']);
+        self::assertLessThan(1, $report['platform waited']);
         self::assertNotSame('saved', $report['exponential inside platform']);
         self::assertSame(2, $report['kept'], 'What each had begun first was kept.');
         self::assertSame(1, $report['afterwards'], 'Exponential goes on after its error.');
-        if ($this->hasExponentialAWriterQueue()) {
-            self::assertStringContainsString('same process', $report['platform inside exponential']);
-            self::assertLessThan(1, $report['platform waited']);
-        }
     }
 
     private function requireExponential(): void

@@ -133,8 +133,19 @@ final class ConnectionTest extends TestCase
 
     public function testAStartThatFailsLeavesNoTransactionBehind(): void
     {
-        $holder = new PDO('sqlite:' . $this->path);
-        $holder->exec('BEGIN IMMEDIATE');
+        // another process, so that waiting makes sense
+        $this->connect()->executeStatement('CREATE TABLE counter (id INTEGER PRIMARY KEY, total INT)');
+        $this->connect()->executeStatement('ALTER TABLE saved ADD process INT');
+        $this->connect()->executeStatement('ALTER TABLE saved ADD number INT');
+        $holder = proc_open(
+            [PHP_BINARY, __DIR__ . '/_scripts/platform.php', 'hold', $this->path, '0', '0'],
+            [],
+            $pipes
+        );
+        self::assertIsResource($holder);
+        for ($i = 0; !file_exists($this->path . '.ready-0') && $i < 10000; ++$i) {
+            usleep(1000);
+        }
 
         $connection = $this->connect(new SqliteSettings(true, 'auto', '', 1, 1, 100, 100));
         $start = microtime(true);
@@ -148,7 +159,8 @@ final class ConnectionTest extends TestCase
         self::assertLessThan(3, microtime(true) - $start);
         self::assertSame(0, $connection->getTransactionNestingLevel());
 
-        $holder->exec('COMMIT');
+        proc_terminate($holder, 9);
+        proc_close($holder);
         $connection->beginTransaction();
         $connection->insert('saved', ['name' => 'a']);
         $connection->commit();
@@ -237,6 +249,47 @@ final class ConnectionTest extends TestCase
         $first->rollBack();
         $second->insert('saved', ['name' => 'second']);
         self::assertSame(['second'], $this->names($first));
+    }
+
+    /**
+     * An older Exponential in the same process, behind the LegacyBridge, does not queue.
+     *
+     * @dataProvider provideWalSettings
+     */
+    public function testOtherCodeOfTheSameProcessIsFoundOnLinux(string $wal): void
+    {
+        if (!is_readable('/proc/locks')) {
+            self::markTestSkipped('Only Linux tells who holds a lock.');
+        }
+
+        $connection = $this->connect(new SqliteSettings(true, $wal));
+        $connection->insert('saved', ['name' => 'a']);
+        $other = new PDO('sqlite:' . $this->path);
+        $other->exec('BEGIN IMMEDIATE');
+
+        $start = microtime(true);
+        foreach (['beginTransaction', 'insert'] as $step) {
+            try {
+                $step === 'insert' ? $connection->insert('saved', ['name' => 'b']) : $connection->beginTransaction();
+                self::fail($step . ' went through.');
+            } catch (LockWaitTimeoutException $e) {
+                self::assertStringContainsString('same process', $e->getMessage());
+            }
+        }
+        self::assertLessThan(1, microtime(true) - $start);
+
+        $other->exec('COMMIT');
+        $connection->insert('saved', ['name' => 'b']);
+        self::assertSame(['a', 'b'], $this->names($connection));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideWalSettings(): iterable
+    {
+        yield 'WAL' => [SqliteSettings::WAL_ON];
+        yield 'the older journal mode' => [SqliteSettings::WAL_OFF];
     }
 
     public function testAnUnfinishedReadIsNamedAsTheReason(): void

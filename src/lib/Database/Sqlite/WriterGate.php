@@ -91,7 +91,8 @@ final class WriterGate
         }
 
         if ($state === false) {
-            if ($handoffUntil === 0.0 && $this->isHeldByOtherCodeHere()) {
+            // for example Exponential's driver behind the LegacyBridge
+            if ($handoffUntil === 0.0 && $this->gate !== null && ProcessLocks::hasFileLocked($this->gate)) {
                 throw new HeldBySameProcessException();
             }
 
@@ -226,33 +227,5 @@ final class WriterGate
         $file = @fopen($path, 'c') ?: @fopen($path, 'r');
 
         return $file ?: null;
-    }
-
-    /**
-     * Whether other code in this very process holds the gate, for example Exponential's driver behind the
-     * LegacyBridge. Only Linux tells; elsewhere the writer waits until its time is over.
-     */
-    private function isHeldByOtherCodeHere(): bool
-    {
-        if (PHP_ZTS) {
-            // The requests of a threaded server share one process id
-            return false;
-        }
-
-        $stat = $this->gate !== null ? fstat($this->gate) : false;
-        $locks = @file('/proc/locks', FILE_IGNORE_NEW_LINES);
-        if ($stat === false || $locks === false) {
-            return false;
-        }
-
-        $pattern = sprintf('/\sFLOCK\s+\S+\s+WRITE\s+%d\s+\S+:%d\s/', (int)getmypid(), $stat['ino']);
-        foreach ($locks as $lock) {
-            // "->" marks a process that waits for the lock
-            if (strpos($lock, '->') === false && preg_match($pattern, $lock) === 1) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

@@ -12,6 +12,7 @@ use Doctrine\DBAL\Driver\PDO\Connection as DoctrineConnection;
 use Doctrine\DBAL\Driver\PDO\Exception;
 use Ibexa\DoctrineSchema\Database\Sqlite\HeldBySameProcessException;
 use Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk;
+use Ibexa\DoctrineSchema\Database\Sqlite\ProcessLocks;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use Ibexa\DoctrineSchema\Database\Sqlite\StatementKind;
 use Ibexa\DoctrineSchema\Database\Sqlite\WriterGate;
@@ -44,8 +45,14 @@ final class Connection extends DoctrineConnection
     /** PDO::SQLITE_ATTR_EXTENDED_RESULT_CODES, a constant deprecated since PHP 8.5 */
     private const ATTR_EXTENDED_RESULT_CODES = 1002;
 
+    /** How long a writer waits before it looks for the reason, in seconds. */
+    private const FIRST_WAIT = 0.05;
+
     /** How long the change to WAL mode may wait for the other connections, in seconds. */
     private const WAL_CHANGE_WAIT = 0.2;
+
+    /** @var string */
+    private $database;
 
     /** @var \Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings */
     private $settings;
@@ -93,6 +100,7 @@ final class Connection extends DoctrineConnection
     ) {
         parent::__construct($dsn, $user, $password, $options);
 
+        $this->database = $database;
         $this->settings = $settings;
         $this->gate = new WriterGate($database, $settings->getLockDirectory());
         $this->pid = (int)getmypid();
@@ -199,9 +207,9 @@ final class Connection extends DoctrineConnection
         }
 
         try {
-            $this->retryWhileBusy(microtime(true) + $this->settings->getTransactionWait(), static function (): bool {
-                return true;
-            }, 'COMMIT');
+            $this->retryWhileBusy(microtime(true) + $this->settings->getTransactionWait(), function (): void {
+                parent::exec('COMMIT');
+            });
         } catch (PDOException $e) {
             // SQLite keeps the transaction, and with it the write lock, open after a COMMIT that failed
             $this->aborted = $e->getMessage();
@@ -299,9 +307,9 @@ final class Connection extends DoctrineConnection
         $this->queueUp($deadline, sprintf('the transaction could not start within %s s', $wait));
 
         try {
-            $this->retryWhileBusy($deadline, static function (): bool {
-                return true;
-            }, 'BEGIN IMMEDIATE');
+            $this->takeWriteLock($deadline, function (): void {
+                parent::exec('BEGIN IMMEDIATE');
+            });
         } catch (PDOException $e) {
             $code = self::primaryCode($e);
             if ($code === self::SQLITE_READONLY || $code === self::SQLITE_CANTOPEN) {
@@ -353,10 +361,34 @@ final class Connection extends DoctrineConnection
         $this->queueUp($deadline, sprintf('the statement waited %s s for other writers and was not run', $this->statementWait));
 
         try {
-            return $this->retryWhileBusy($deadline, $execute);
+            return $this->takeWriteLock($deadline, $execute);
         } finally {
             $this->gate->release();
         }
+    }
+
+    /**
+     * Tries for a moment first: an Exponential without a writer queue may have a transaction open in this same process.
+     *
+     * @param callable(): mixed $execute
+     *
+     * @return mixed
+     */
+    private function takeWriteLock(float $deadline, callable $execute)
+    {
+        try {
+            return $this->retryWhileBusy(min($deadline, microtime(true) + self::FIRST_WAIT), $execute);
+        } catch (PDOException $e) {
+            if (self::primaryCode($e) !== self::SQLITE_BUSY || $this->isExplained($e)) {
+                throw $e;
+            }
+
+            if (ProcessLocks::hasWriterOn($this->database)) {
+                throw $this->heldBySameProcessFailure();
+            }
+        }
+
+        return $this->retryWhileBusy($deadline, $execute);
     }
 
     private function queueUp(float $deadline, string $timeoutMessage): void
@@ -364,10 +396,7 @@ final class Connection extends DoctrineConnection
         try {
             $mayGoOn = $this->gate->acquire($deadline);
         } catch (HeldBySameProcessException $e) {
-            throw self::failure(
-                'database is locked: another connection of this same process has a transaction open on this database, '
-                . 'so waiting could never end; finish that transaction first. Nothing was written'
-            );
+            throw $this->heldBySameProcessFailure();
         }
 
         if (!$mayGoOn) {
@@ -380,11 +409,10 @@ final class Connection extends DoctrineConnection
      * example is reported at once), so a statement is tried again until $deadline.
      *
      * @param callable(): mixed $execute
-     * @param string|null $sql run instead of $execute, whose result is returned then
      *
      * @return mixed
      */
-    private function retryWhileBusy(float $deadline, callable $execute, ?string $sql = null)
+    private function retryWhileBusy(float $deadline, callable $execute)
     {
         $tries = 0;
         try {
@@ -396,10 +424,6 @@ final class Connection extends DoctrineConnection
                 }
 
                 try {
-                    if ($sql !== null) {
-                        parent::exec($sql);
-                    }
-
                     return $execute();
                 } catch (PDOException $e) {
                     if (self::primaryCode($e) !== self::SQLITE_BUSY) {
@@ -550,6 +574,14 @@ final class Connection extends DoctrineConnection
     private function isExplained(PDOException $e): bool
     {
         return strpos($e->getMessage(), 'database is locked: ') !== false;
+    }
+
+    private function heldBySameProcessFailure(): Exception
+    {
+        return self::failure(
+            'database is locked: another connection of this same process has a transaction open on this database, '
+            . 'so waiting could never end; finish that transaction first. Nothing was written'
+        );
     }
 
     private function abortedFailure(): Exception
