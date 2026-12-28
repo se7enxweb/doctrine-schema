@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Driver\Sqlite;
 
-use Doctrine\DBAL\Driver\PDO\Connection as DoctrineConnection;
+use Doctrine\DBAL\Driver\Connection as DriverConnection;
 use Doctrine\DBAL\Driver\PDOSqlite\Driver as DoctrineDriver;
 use Doctrine\DBAL\Exception;
 use Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk;
@@ -41,9 +41,9 @@ final class Driver extends DoctrineDriver
      * @param array<string, mixed> $params
      * @param string|null $username
      * @param string|null $password
-     * @param array<int|string, mixed> $driverOptions
+     * @param array<mixed> $driverOptions
      *
-     * @return DoctrineConnection
+     * @return DriverConnection
      *
      * @throws Exception
      */

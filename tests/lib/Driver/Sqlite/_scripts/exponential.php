@@ -14,6 +14,12 @@ declare(strict_types=1);
  * EXPONENTIAL_ROOT names an unpacked Exponential.
  */
 
+use Doctrine\Bundle\DoctrineBundle\ConnectionFactory;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
+use Ibexa\Bundle\DoctrineSchema\Doctrine\SqliteConnectionFactory;
+use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
+
+$argv = $_SERVER['argv'];
 [, $task, $database, $process, $saves] = $argv;
 
 if ($task === 'bridge') {
@@ -77,9 +83,9 @@ if ($task === 'save') {
 }
 
 // "bridge": both drivers in this one process, as with the LegacyBridge
-$factory = new Ibexa\Bundle\DoctrineSchema\Doctrine\SqliteConnectionFactory(
-    new Doctrine\Bundle\DoctrineBundle\ConnectionFactory([]),
-    new Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings()
+$factory = new SqliteConnectionFactory(
+    new ConnectionFactory([]),
+    new SqliteSettings()
 );
 $platform = $factory->createConnection(['url' => 'sqlite:///' . $database]);
 $count = static function () use ($platform): int {
@@ -104,7 +110,7 @@ $start = microtime(true);
 try {
     $platform->beginTransaction();
     $report['platform inside exponential'] = 'started';
-} catch (Doctrine\DBAL\Exception\LockWaitTimeoutException $e) {
+} catch (LockWaitTimeoutException $e) {
     $report['platform inside exponential'] = $e->getMessage();
 }
 $report['platform waited'] = microtime(true) - $start;

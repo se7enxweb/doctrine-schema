@@ -98,7 +98,6 @@ jobs:
                     # the oldest supported release, without a writer queue of its own, and the current state
                     - 'v6.0.14'
                     - 'main'
-                    - 'sqlite-transactions-and-locks'
 
         steps:
             - uses: actions/checkout@v7

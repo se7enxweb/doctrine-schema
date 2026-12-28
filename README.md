@@ -138,6 +138,8 @@ nobody else uses the database.
 - Every user that opens the database needs write access to its directory, also for the lock files.
 - When Exponential uses the same database and its setting `SQLiteLockDirectory` names a directory, set `lock_directory`
   to the same directory as an absolute path.
+- An Exponential before 6.0.15 does not wait for other writers at all: while the Platform saves, a save there can end with
+  an error. Nothing is lost silently, and the Platform itself is not affected. Later versions stand in the same queue.
 - Two connections of one process cannot both write: one waits for the other, which cannot go on. The driver reports that
   at once instead of waiting.
 - A transaction holds up all other writers until it ends. Keep slow work, for example a call to another server, outside.

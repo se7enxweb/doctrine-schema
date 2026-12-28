@@ -77,7 +77,7 @@ final class LocalDisk
         return (string)preg_replace_callback(
             '/\\\\([0-7]{3})/',
             static function (array $match): string {
-                return chr((int)octdec($match[1]));
+                return chr((int)octdec($match[1]) & 0xFF);
             },
             $mountPoint
         );

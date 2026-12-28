@@ -18,6 +18,7 @@ use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 
 require __DIR__ . '/../../../../../vendor/autoload.php';
 
+$argv = $_SERVER['argv'];
 [, $task, $database, $process, $saves] = $argv;
 $factory = new SqliteConnectionFactory(new ConnectionFactory([]), new SqliteSettings(true, $argv[5] ?? 'on'));
 $connection = $factory->createConnection(['url' => 'sqlite:///' . $database]);

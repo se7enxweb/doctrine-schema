@@ -16,6 +16,7 @@ use Doctrine\DBAL\Exception\ReadOnlyException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
+use Ibexa\DoctrineSchema\Driver\Sqlite\Connection as SqliteConnection;
 use Ibexa\DoctrineSchema\Driver\Sqlite\DbalConnection;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use PDO;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class ConnectionTest extends TestCase
 {
+    use FetchValueTrait;
     use TemporaryDirectoryTrait;
 
     /** @var string */
@@ -69,9 +71,9 @@ final class ConnectionTest extends TestCase
         $connection->beginTransaction();
         $connection->insert('saved', ['name' => 'inner, kept']);
         $connection->commit();
-        self::assertTrue($connection->getWrappedConnection()->inTransaction());
+        self::assertTrue($this->isInTransaction($connection));
         $connection->commit();
-        self::assertFalse($connection->getWrappedConnection()->inTransaction());
+        self::assertFalse($this->isInTransaction($connection));
 
         self::assertSame(['outer', 'inner, kept'], $this->names($this->connect()));
 
@@ -209,7 +211,7 @@ final class ConnectionTest extends TestCase
         // in the older journal mode an open read holds up the COMMIT
         $reader = new PDO('sqlite:' . $this->path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $reader->exec('BEGIN');
-        $reader->query('SELECT * FROM saved')->fetchAll();
+        $this->fetchValue($reader, 'SELECT COUNT(*) FROM saved');
 
         $connection->beginTransaction();
         $connection->insert('saved', ['name' => 'b']);
@@ -321,14 +323,14 @@ final class ConnectionTest extends TestCase
         $connection = $this->connect();
         $connection->executeStatement('BEGIN');
         $connection->insert('saved', ['name' => 'a']);
-        self::assertTrue($connection->getWrappedConnection()->inTransaction());
+        self::assertTrue($this->isInTransaction($connection));
         $connection->executeStatement('ROLLBACK');
         self::assertSame([], $this->names($connection));
 
         $connection->executeStatement('BEGIN IMMEDIATE');
         $connection->insert('saved', ['name' => 'b']);
         $connection->executeStatement('COMMIT');
-        self::assertFalse($connection->getWrappedConnection()->inTransaction());
+        self::assertFalse($this->isInTransaction($connection));
 
         $connection->beginTransaction();
         $connection->insert('saved', ['name' => 'c']);
@@ -349,7 +351,7 @@ final class ConnectionTest extends TestCase
         }
 
         self::assertSame(['nfs4' => 'delete', 'ext4' => 'delete', 'fuse.x' => 'delete', 'xfs' => 'wal'], $modes);
-        self::assertSame('wal', (new PDO('sqlite:' . $this->path))->query('PRAGMA journal_mode')->fetchColumn());
+        self::assertSame('wal', $this->fetchValue(new PDO('sqlite:' . $this->path), 'PRAGMA journal_mode'));
     }
 
     public function testAnEmptyDatabaseIsLeftAlone(): void
@@ -417,6 +419,14 @@ final class ConnectionTest extends TestCase
             ['path' => $this->path],
             new Driver($settings ?? new SqliteSettings(true, SqliteSettings::WAL_ON))
         );
+    }
+
+    private function isInTransaction(Connection $connection): bool
+    {
+        $wrapped = $connection->getWrappedConnection();
+        self::assertInstanceOf(SqliteConnection::class, $wrapped);
+
+        return $wrapped->inTransaction();
     }
 
     /**

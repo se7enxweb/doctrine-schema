@@ -17,6 +17,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class SeveralProcessesTest extends TestCase
 {
+    use FetchValueTrait;
     use TemporaryDirectoryTrait;
 
     private const PROCESSES = 8;
@@ -60,7 +61,7 @@ final class SeveralProcessesTest extends TestCase
         $reports = $this->finish();
         self::assertSame(0, array_sum(array_column($reports, 'failed')), $this->errors());
         $this->assertStored(self::PROCESSES * self::SAVES);
-        self::assertSame($mode, $this->open()->query('PRAGMA journal_mode')->fetchColumn());
+        self::assertSame($mode, $this->fetchValue($this->open(), 'PRAGMA journal_mode'));
     }
 
     /**
@@ -97,7 +98,7 @@ final class SeveralProcessesTest extends TestCase
 
         $reports = $this->finish();
         self::assertSame(0, array_sum(array_column($reports, 'failed')), $this->errors());
-        self::assertSame(200, (int)$this->open()->query('SELECT total FROM counter')->fetchColumn());
+        self::assertSame(200, (int)$this->fetchValue($this->open(), 'SELECT total FROM counter'));
     }
 
     public function testAProcessThatIsKilledBlocksNobodyAndLeavesNothing(): void
@@ -131,7 +132,8 @@ final class SeveralProcessesTest extends TestCase
 
         $this->waitUntilReady();
         touch($this->path . '.go');
-        $reader = array_shift($this->processes);
+        $reader = $this->processes[0];
+        $this->processes = array_slice($this->processes, 1);
         $reports = $this->finish();
         self::assertSame(0, array_sum(array_column($reports, 'failed')), $this->errors());
         $this->assertStored(100);
@@ -217,10 +219,10 @@ final class SeveralProcessesTest extends TestCase
     private function assertStored(int $saves): void
     {
         $pdo = $this->open();
-        self::assertSame($saves, (int)$pdo->query('SELECT COUNT(*) FROM saved')->fetchColumn(), 'rows');
-        self::assertSame($saves, (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM saved')->fetchColumn(), 'ids without a gap');
-        self::assertSame($saves, (int)$pdo->query('SELECT total FROM counter')->fetchColumn(), 'counted');
-        self::assertSame('ok', $pdo->query('PRAGMA integrity_check')->fetchColumn());
+        self::assertSame($saves, (int)$this->fetchValue($pdo, 'SELECT COUNT(*) FROM saved'), 'rows');
+        self::assertSame($saves, (int)$this->fetchValue($pdo, 'SELECT COALESCE(MAX(id), 0) FROM saved'), 'ids without a gap');
+        self::assertSame($saves, (int)$this->fetchValue($pdo, 'SELECT total FROM counter'), 'counted');
+        self::assertSame('ok', $this->fetchValue($pdo, 'PRAGMA integrity_check'));
         self::assertTrue($this->isGateFree(), 'The lock is free again.');
     }
 
@@ -281,7 +283,7 @@ final class SeveralProcessesTest extends TestCase
 
         $reports = [];
         foreach ($this->processes as [$process, $output]) {
-            while (proc_get_status($process)['running']) {
+            while ($this->isRunning($process)) {
                 usleep(5000);
             }
             proc_close($process);
@@ -297,12 +299,23 @@ final class SeveralProcessesTest extends TestCase
     private function isAnyoneRunning(): bool
     {
         foreach ($this->processes as [$process]) {
-            if (proc_get_status($process)['running']) {
+            if ($this->isRunning($process)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * @param resource $process
+     */
+    private function isRunning($process): bool
+    {
+        $status = proc_get_status($process);
+
+        // PHP 7.4 may answer false, later versions never do
+        return $status !== false && $status['running']; // @phpstan-ignore-line
     }
 
     private function errors(): string
