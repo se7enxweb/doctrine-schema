@@ -53,7 +53,8 @@ jobs:
                     php-extensions: mongodb, pdo_sqlite, gd
 
             -   name: Show the version of the extension
-                run: php -r 'echo phpversion("mongodb") ?: "missing", "\n";' | tee /dev/stderr | grep -qE '^[0-9]'
+                run: |
+                    php --ri mongodb
 
             -   name: Run the MongoDB tests
                 run: vendor/bin/phpunit -c phpunit.xml --fail-on-skipped tests/lib/MongoDb
