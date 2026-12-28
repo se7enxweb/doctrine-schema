@@ -77,6 +77,20 @@ final class IdGeneratorTest extends BaseMongoDbTestCase
         self::assertSame($id + 1, $generator->next('ezsection'));
     }
 
+    public function testCountersOfARestoredDatabaseAreFoundAgain(): void
+    {
+        $generator = new IdGenerator($this->connection);
+        $this->connection->insert('ezsection', ['id' => 40]);
+        self::assertSame(41, $generator->next('ezsection'));
+
+        $this->connection->delete('ezsequence', []);
+        self::assertSame([41, 42], $generator->reserve('ezsection', 'id', 2));
+
+        $this->connection->insert('ezsection', ['id' => 90]);
+        $this->connection->delete('ezsequence', []);
+        self::assertSame(91, $generator->next('ezsection'));
+    }
+
     public function testManyProcessesNeverGetTheSameId(): void
     {
         $processes = [];

@@ -64,24 +64,15 @@ final class IdGenerator
             $this->raise($counter, $this->getHighestId($collection, $field));
         }
 
-        $result = $this->connection->runOutsideTransaction(
-            [
-                'findAndModify' => self::COLLECTION,
-                'query' => ['_id' => $counter],
-                'update' => ['$inc' => ['seq' => $number]],
-                'upsert' => true,
-                'new' => true,
-                'writeConcern' => ['w' => 'majority'],
-            ]
-        );
-        $last = $result[0]['value']['seq'] ?? null;
-        if (!is_numeric($last)) {
-            throw new MongoDbException(sprintf('The counter "%s" gave no new id', $counter));
+        $last = $this->increase($counter, $number);
+        if ($last - $number < $this->knownValues[$counter]) {
+            // Someone emptied or restored the database while this program was running
+            $this->raise($counter, $this->getHighestId($collection, $field));
+            $last = $this->increase($counter, $number);
         }
+        $this->knownValues[$counter] = $last;
 
-        $this->knownValues[$counter] = (int)$last;
-
-        return range((int)$last - $number + 1, (int)$last);
+        return range($last - $number + 1, $last);
     }
 
     /**
@@ -105,6 +96,28 @@ final class IdGenerator
         $name = $collection . '.' . $field;
 
         return self::COUNTER_NAMES[$name] ?? $name;
+    }
+
+    private function increase(
+        string $counter,
+        int $number
+    ): int {
+        $result = $this->connection->runOutsideTransaction(
+            [
+                'findAndModify' => self::COLLECTION,
+                'query' => ['_id' => $counter],
+                'update' => ['$inc' => ['seq' => $number]],
+                'upsert' => true,
+                'new' => true,
+                'writeConcern' => ['w' => 'majority'],
+            ]
+        );
+        $value = $result[0]['value']['seq'] ?? null;
+        if (!is_numeric($value)) {
+            throw new MongoDbException(sprintf('The counter "%s" gave no new id', $counter));
+        }
+
+        return (int)$value;
     }
 
     private function getHighestId(

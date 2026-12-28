@@ -98,6 +98,10 @@ final class SchemaInstaller
             if ($unique) {
                 $index['unique'] = true;
             }
+            $filter = $this->definitions->getUniqueIndexFilter($collection, $name);
+            if ($filter !== []) {
+                $index['partialFilterExpression'] = $filter;
+            }
             try {
                 $this->connection->createIndexes($collection, [$index]);
             } catch (MongoDbException $e) {

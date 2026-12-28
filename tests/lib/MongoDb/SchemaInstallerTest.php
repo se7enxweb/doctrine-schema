@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Ibexa\Tests\DoctrineSchema\MongoDb;
 
 use Ibexa\DoctrineSchema\MongoDb\CollectionDefinitions;
+use Ibexa\DoctrineSchema\MongoDb\Exception\DuplicateKeyException;
 use Ibexa\DoctrineSchema\MongoDb\SchemaInstaller;
 use PHPUnit\Framework\Attributes\CoversClass;
 
@@ -43,5 +44,34 @@ final class SchemaInstallerTest extends BaseMongoDbTestCase
         $names = array_column($this->connection->listIndexes('ezurlalias_ml'), 'name');
         self::assertContains('link_1', $names);
         self::assertNotContains('ibexa_url_alias_ml_link', $names);
+    }
+
+    public function testSeveralContentItemsCanBeWithoutARemoteId(): void
+    {
+        (new SchemaInstaller($this->connection, new CollectionDefinitions()))->install();
+
+        $this->connection->insert('ezcontentobject', ['id' => 1]);
+        $this->connection->insert('ezcontentobject', ['id' => 2]);
+        $this->connection->insert('ezcontentobject', ['id' => 3, 'remote_id' => null]);
+        $this->connection->insert('ezcontentobject', ['id' => 4, 'remote_id' => null]);
+        $this->connection->insert('ezcontentobject', ['id' => 5, 'remote_id' => 'same']);
+        self::assertSame(5, $this->connection->count('ezcontentobject', []));
+
+        $this->expectException(DuplicateKeyException::class);
+        $this->connection->insert('ezcontentobject', ['id' => 6, 'remote_id' => 'same']);
+    }
+
+    public function testContentIsFoundByItsRemoteIdThroughTheIndex(): void
+    {
+        (new SchemaInstaller($this->connection, new CollectionDefinitions()))->install();
+        $this->connection->insert('ezcontentobject', ['id' => 1, 'remote_id' => 'one']);
+
+        foreach (['one', ['$in' => ['one']], ['$in' => ['one', 'two']]] as $condition) {
+            $plan = $this->connection->runOutsideTransaction([
+                'explain' => ['find' => 'ezcontentobject', 'filter' => ['remote_id' => $condition]],
+                'verbosity' => 'queryPlanner',
+            ]);
+            self::assertStringContainsString('"ezcontentobject_remote_id"', (string)json_encode($plan));
+        }
     }
 }

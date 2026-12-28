@@ -63,6 +63,33 @@ final class CollectionDefinitions
     }
 
     /**
+     * The documents a unique index is for. SQL allows any number of rows without a value in a unique column, while
+     * MongoDB counts a missing value as a value, so the index leaves out documents without one. Comparisons in the
+     * filter hold for values of the same kind only; a query for a value of that kind can still use the index.
+     *
+     * @return array<string, array<string, mixed>> empty when the index is for all documents
+     */
+    public function getUniqueIndexFilter(
+        string $collection,
+        string $index
+    ): array {
+        list($fields, $unique) = $this->get($collection)['indexes'][$index];
+        if (!$unique || $index === 'PRIMARY') {
+            return [];
+        }
+
+        $filter = [];
+        foreach ($fields as $field) {
+            list($type, $default) = $this->get($collection)['fields'][$field];
+            if ($default === null) {
+                $filter[$field] = ['$gte' => $type === self::TYPE_TEXT ? '' : -INF];
+            }
+        }
+
+        return $filter;
+    }
+
+    /**
      * @return array<string, mixed> field => default
      */
     public function getDefaults(string $collection): array
