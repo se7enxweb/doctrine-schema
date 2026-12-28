@@ -111,6 +111,17 @@ ibexa_doctrine_schema:
 back, exactly as before. A database that is in WAL mode stays in it; `PRAGMA journal_mode = DELETE` changes it back while
 nobody else uses the database.
 
+**How it gets there.** The package decorates the connection factory of DoctrineBundle and puts its driver in the place of
+Doctrine's own. It is not one of the driver middlewares, for three reasons:
+
+- It is always the innermost, below all middlewares. Those for logging, profiling and tests see what it does, for example
+  a transaction that could not start. Among middlewares, the place would depend on the priorities of a project.
+- The factory knows the whole connection. One to another database, one in memory, one with a driver of the project's own
+  and one without autocommit stay exactly as they were. Without autocommit Doctrine has a transaction open all the time,
+  so every process would keep the others waiting.
+- A nested transaction that cannot start must not be counted by Doctrine's connection, which a middleware cannot reach. A
+  connection class of the project's own (`wrapper_class`) is kept, and then without this correction.
+
 **Good to know**
 
 - In WAL mode the files `<database>-wal` and `<database>-shm` belong to the database. Make a backup with
