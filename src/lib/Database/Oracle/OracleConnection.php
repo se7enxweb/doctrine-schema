@@ -37,6 +37,16 @@ final class OracleConnection implements Connection
         private readonly OracleSqlTranslator $translator,
     ) {}
 
+    /**
+     * A persistent session outlives this object, and with it an open transaction and its locks.
+     */
+    public function __destruct()
+    {
+        if ($this->isInTransaction) {
+            @oci_rollback($this->connection);
+        }
+    }
+
     public function getServerVersion(): string
     {
         $version = @oci_server_version($this->connection);
