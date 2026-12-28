@@ -29,6 +29,9 @@
         "phpstan/phpstan-symfony": "^2.0",
         "phpunit/phpunit": "^11.5"
     },
+    "suggest": {
+        "ext-mongodb": "To store the content in MongoDB"
+    },
     "autoload": {
         "psr-4": {
             "Ibexa\\DoctrineSchema\\": "src/lib/",
