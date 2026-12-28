@@ -55,5 +55,9 @@ class DoctrineSchemaExtension extends Extension
                 $config['tables']['options']
             );
         }
+
+        foreach ($config['connection'] as $name => $value) {
+            $container->setParameter('ibexa.database.connection.' . $name, $value);
+        }
     }
 }
