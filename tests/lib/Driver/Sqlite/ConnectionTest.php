@@ -18,7 +18,6 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use Ibexa\DoctrineSchema\Database\Sqlite\WriterGate;
-use Ibexa\DoctrineSchema\Driver\Sqlite\DbalConnection;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -219,27 +218,69 @@ final class ConnectionTest extends TestCase
     }
 
     /**
-     * Code usually begins the inner transaction outside its "try", so only the outer one is rolled back.
+     * Code usually begins the inner transaction outside its "try". Doctrine would go on counting one that failed.
      */
-    public function testANestedTransactionThatCannotStartIsNotCounted(): void
+    public function testANestedTransactionNeverFailsToBegin(): void
     {
         $connection = $this->connect(new SqliteSettings(true, 'on', '', 1, 1, 100, 100));
         $holder = new PDO('sqlite:' . $this->path);
         $holder->exec('BEGIN IMMEDIATE');
 
         $connection->beginTransaction();
+        $connection->beginTransaction();
+        self::assertSame(2, $connection->getTransactionNestingLevel());
         try {
-            $connection->beginTransaction();
+            $connection->insert('saved', ['name' => 'refused']);
             self::fail('The lock was taken.');
         } catch (LockWaitTimeoutException $e) {
+            $connection->rollBack();
         }
-        self::assertSame(1, $connection->getTransactionNestingLevel());
 
         $holder->exec('COMMIT');
+        try {
+            $connection->insert('saved', ['name' => 'alone']);
+            self::fail('A part of the transaction was written.');
+        } catch (DbalDriverException $e) {
+            self::assertStringContainsString('must be rolled back', $e->getMessage());
+        }
+
         $connection->rollBack();
         self::assertSame(0, $connection->getTransactionNestingLevel());
         $connection->insert('saved', ['name' => 'a']);
         self::assertSame(['a'], $this->names($this->connect()));
+    }
+
+    public function testNestedTransactionsWithoutAStatementAreNeverSent(): void
+    {
+        $connection = $this->connect(new SqliteSettings(true, 'on', '', 1, 1, 100, 100));
+        $connection->fetchOne('SELECT 1');
+        $holder = new PDO('sqlite:' . $this->path);
+        $holder->exec('BEGIN IMMEDIATE');
+
+        // a BEGIN IMMEDIATE would fail now
+        foreach (['commit', 'rollBack'] as $end) {
+            $connection->beginTransaction();
+            $connection->beginTransaction();
+            $connection->beginTransaction();
+            for ($i = 0; $i < 3; ++$i) {
+                $end === 'commit' ? $connection->commit() : $connection->rollBack();
+            }
+            self::assertSame(0, $connection->getTransactionNestingLevel());
+        }
+        $holder->exec('COMMIT');
+
+        // the levels are there as soon as something is written
+        $connection->beginTransaction();
+        $connection->beginTransaction();
+        $connection->rollBack();
+        $connection->beginTransaction();
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'third level, undone']);
+        $connection->rollBack();
+        $connection->insert('saved', ['name' => 'second level']);
+        $connection->commit();
+        $connection->commit();
+        self::assertSame(['second level'], $this->names($this->connect()));
     }
 
     public function testNestedTransactionsAreSavepoints(): void
@@ -368,7 +409,7 @@ final class ConnectionTest extends TestCase
         self::assertSame(['a'], $this->names($connection));
     }
 
-    public function testAStartThatFailsRefusesWritesWithAnotherConnectionClass(): void
+    public function testAStartThatFailsWithAWriteRefusesFurtherWrites(): void
     {
         $holder = new PDO('sqlite:' . $this->path);
         $holder->exec('BEGIN IMMEDIATE');
@@ -535,7 +576,7 @@ final class ConnectionTest extends TestCase
         foreach (['nfs4' => 'auto', 'ext4' => 'off', 'fuse.x' => 'auto', 'xfs' => 'auto'] as $fileSystem => $wal) {
             file_put_contents($mountInfo, "1 1 0:1 / / rw - $fileSystem x rw\n");
             $driver = new Driver(new SqliteSettings(true, $wal), new LocalDisk($mountInfo));
-            $connection = new DbalConnection(['path' => $this->path], $driver);
+            $connection = new Connection(['path' => $this->path], $driver);
             $modes[$fileSystem] = $connection->fetchOne('PRAGMA journal_mode');
             $connection->close();
         }
@@ -578,7 +619,7 @@ final class ConnectionTest extends TestCase
     public function testAnEmptyDatabaseIsLeftAlone(): void
     {
         $path = dirname($this->path) . '/new.db';
-        (new DbalConnection(['path' => $path], new Driver(new SqliteSettings(true, 'on'))))->fetchOne('SELECT 1');
+        (new Connection(['path' => $path], new Driver(new SqliteSettings(true, 'on'))))->fetchOne('SELECT 1');
 
         self::assertSame(0, filesize($path));
     }
@@ -795,7 +836,7 @@ final class ConnectionTest extends TestCase
     {
         self::assertSame('30000', (string)$this->connect()->fetchOne('PRAGMA busy_timeout'));
 
-        $connection = new DbalConnection(
+        $connection = new Connection(
             ['path' => $this->path, 'driverOptions' => [PDO::ATTR_TIMEOUT => 7]],
             new Driver()
         );
@@ -850,10 +891,10 @@ final class ConnectionTest extends TestCase
         ]);
     }
 
-    private function connect(?SqliteSettings $settings = null): DbalConnection
+    private function connect(?SqliteSettings $settings = null): Connection
     {
         // the runners' disk is a container's overlay on some machines: "auto" is tested on its own
-        return new DbalConnection(
+        return new Connection(
             ['path' => $this->path],
             new Driver($settings ?? new SqliteSettings(true, SqliteSettings::WAL_ON))
         );

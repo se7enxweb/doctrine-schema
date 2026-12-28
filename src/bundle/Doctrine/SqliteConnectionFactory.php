@@ -13,7 +13,6 @@ use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Ibexa\DoctrineSchema\Database\Sqlite\LockFiles;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
-use Ibexa\DoctrineSchema\Driver\Sqlite\DbalConnection;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use SensitiveParameter;
 
@@ -54,7 +53,8 @@ final readonly class SqliteConnectionFactory
             $driver = $middleware->wrap($driver);
         }
 
-        $class = $connection::class === Connection::class ? DbalConnection::class : $connection::class;
+        // never another class: a lazy service (a native proxy) accepts only the one it was declared with
+        $class = $connection::class;
         $connection = new $class($connection->getParams(), $driver, $configuration);
         foreach ($mappingTypes as $databaseType => $doctrineType) {
             $connection->getDatabasePlatform()->registerDoctrineTypeMapping($databaseType, $doctrineType);
