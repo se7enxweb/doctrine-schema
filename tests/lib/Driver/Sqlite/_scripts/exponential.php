@@ -107,12 +107,14 @@ $report['in turn'] = $count();
 $exponential->begin();
 $exponential->query('INSERT INTO saved (id, process, number) VALUES (5000, 1, 0)');
 $start = microtime(true);
+$platform->beginTransaction();
 try {
-    $platform->beginTransaction();
+    $platform->fetchOne('SELECT total FROM counter');
     $report['platform inside exponential'] = 'started';
 } catch (LockWaitTimeoutException $e) {
     $report['platform inside exponential'] = $e->getMessage();
 }
+$platform->rollBack();
 $report['platform waited'] = microtime(true) - $start;
 $exponential->commit();
 
@@ -129,6 +131,12 @@ try {
 }
 $report['exponential waited'] = microtime(true) - $start;
 $platform->commit();
+
+// a Platform transaction that has not done anything yet holds up nobody
+$platform->beginTransaction();
+$save(2);
+$report['exponential beside platform'] = $platform->fetchOne('SELECT COUNT(*) FROM saved') - $report['in turn'] - 2;
+$platform->rollBack();
 
 $report['kept'] = $count() - $report['in turn'];
 $save(1);
