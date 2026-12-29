@@ -281,6 +281,35 @@ final class OracleDriverTest extends TestCase
         self::assertSame(42, $connection->lastInsertId());
     }
 
+    /**
+     * Oracle keeps 20 ids in memory and says 21 is the last number after the first one, which is not the next.
+     */
+    public function testIdsCountOnWhenTheFixedOneIsTheLastOfThoseInMemory(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'first']);
+        $connection->insert('ds_parent', ['id' => 20, 'name' => 'fixed']);
+        DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform())->resetIdCounters($connection);
+        $connection->insert('ds_parent', ['name' => 'next']);
+
+        self::assertSame(21, $connection->lastInsertId());
+    }
+
+    public function testTextIsFoundWithAFunctionBehindLike(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'Sports Car', 'action' => 'x']);
+        $connection->insert('ds_parent', ['name' => 'Truck', 'action' => '']);
+        $find = static fn (string $column, string $pattern): array => $connection->fetchFirstColumn(
+            sprintf('SELECT name FROM ds_parent WHERE LOWER(%s) LIKE LOWER(:pattern) ORDER BY id', $column),
+            ['pattern' => $pattern]
+        );
+
+        self::assertSame(['Sports Car'], $find('name', '%CAR%'));
+        self::assertSame(['Sports Car', 'Truck'], $find('action', '%'));
+        self::assertSame(['Truck'], $find('action', ''));
+    }
+
     public function testRollback(): void
     {
         $connection = $this->getConnection();
