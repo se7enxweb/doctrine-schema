@@ -29,6 +29,8 @@ services:
     # Lets the address of a connection be one of MongoDB; other addresses go to DoctrineBundle unchanged
     Ibexa\DoctrineSchema\Database\MongoDb\MongoDbConnectionFactory:
         decorates: doctrine.dbal.connection_factory
+        # Outside SqliteConnectionFactory (0), which accepts only the factory of DoctrineBundle itself
+        decoration_priority: -1
         decoration_on_invalid: ignore
         arguments:
             $innerFactory: '@.inner'
