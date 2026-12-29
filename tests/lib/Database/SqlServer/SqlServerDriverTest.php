@@ -8,10 +8,11 @@ declare(strict_types=1);
 
 namespace Ibexa\Tests\DoctrineSchema\Database\SqlServer;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Exception\TableNotFoundException;
+use Doctrine\DBAL\Exception\DatabaseObjectNotFoundException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Tools\DsnParser;
@@ -76,7 +77,7 @@ final class SqlServerDriverTest extends TestCase
         foreach (['ds_child', 'ds_parent'] as $table) {
             try {
                 self::$connection->executeStatement($platform->getDropTableSQL($table));
-            } catch (TableNotFoundException) {
+            } catch (DatabaseObjectNotFoundException) {
                 // the first test
             }
         }
@@ -195,6 +196,70 @@ final class SqlServerDriverTest extends TestCase
             ->setMaxResults(5);
 
         self::assertSame(['x'], $query->executeQuery()->fetchFirstColumn());
+    }
+
+    public function testMoreTextsThanParametersAreAllowed(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => "it's \u{e4}"]);
+        $names = array_map(static fn (int $number): string => "name'" . $number, range(1, 2500));
+
+        $sql = 'SELECT name FROM ds_parent WHERE name IN (?)';
+        foreach ([["it's \u{e4}", ...$names], [...$names, "it's \u{e4}"]] as $list) {
+            self::assertSame(
+                ["it's \u{e4}"],
+                $connection->fetchFirstColumn($sql, [$list], [ArrayParameterType::STRING])
+            );
+        }
+        self::assertSame([], $connection->fetchFirstColumn($sql, [$names], [ArrayParameterType::STRING]));
+    }
+
+    public function testSeveralRowsInOneInsert(): void
+    {
+        $connection = $this->getConnection();
+        $values = [];
+        for ($number = 1; $number <= 900; ++$number) {
+            array_push($values, 'name ' . $number, -$number, $number % 2 === 0 ? null : 'data');
+        }
+        $connection->executeStatement(
+            'INSERT INTO ds_parent (name, size, data) VALUES ' . implode(', ', array_fill(0, 900, '(?, ?, ?)')),
+            $values
+        );
+
+        self::assertSame(900, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+        self::assertSame(-405450, $connection->fetchOne('SELECT SUM(size) FROM ds_parent'));
+        self::assertSame(450, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent WHERE data IS NULL'));
+
+        $connection->executeStatement(
+            "INSERT INTO ds_parent (id, name) VALUES (2001, 'fixed 1'), (2002, 'fixed 2')"
+        );
+        self::assertSame(
+            [2001, 2002],
+            $connection->fetchFirstColumn("SELECT id FROM ds_parent WHERE name LIKE 'fixed%' ORDER BY id")
+        );
+    }
+
+    public function testLongTextsAreComparedSortedAndGrouped(): void
+    {
+        $connection = $this->getConnection();
+        $text = str_repeat("\u{e4}", 9000);
+        $connection->insert('ds_parent', ['name' => 'b', 'data' => $text . 'b']);
+        $connection->insert('ds_parent', ['name' => 'a', 'data' => $text . 'a']);
+        $connection->insert('ds_parent', ['name' => 'c', 'data' => $text . 'b']);
+
+        self::assertSame(
+            ['a'],
+            $connection->fetchFirstColumn('SELECT name FROM ds_parent WHERE data = ?', [$text . 'a'])
+        );
+        self::assertSame(
+            ['a', 'b', 'c'],
+            $connection->fetchFirstColumn('SELECT name FROM ds_parent ORDER BY data, name')
+        );
+        self::assertCount(2, $connection->fetchFirstColumn('SELECT DISTINCT data FROM ds_parent'));
+        self::assertSame(
+            2,
+            $connection->fetchOne('SELECT COUNT(*) FROM ds_parent GROUP BY data HAVING COUNT(*) > 1')
+        );
     }
 
     public function testForeignKeyChecksAndEmptyTables(): void

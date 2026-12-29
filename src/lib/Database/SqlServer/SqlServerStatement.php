@@ -79,7 +79,7 @@ final class SqlServerStatement implements Statement
     private function run(array $parts): SqlServerResult
     {
         $count = count(array_filter($parts, static fn ($part): bool => $part instanceof SqlServerParameter));
-        // numbers of a long list go into the statement itself
+        // the first values of a longer list go into the statement itself
         $surplus = max(0, $count - self::MAX_PARAMETERS);
 
         $sql = '';
@@ -95,8 +95,8 @@ final class SqlServerStatement implements Statement
             }
 
             [$value, $type] = $this->values[$part->key];
-            if ($surplus > 0 && is_int($value)) {
-                $sql .= $value;
+            if ($surplus > 0) {
+                $sql .= $this->createLiteral($value, $type);
                 --$surplus;
                 continue;
             }
@@ -106,6 +106,20 @@ final class SqlServerStatement implements Statement
         }
 
         return $this->connection->execute($sql, $parameters, $this->sql->isInsert);
+    }
+
+    private function createLiteral(
+        int|string|null $value,
+        ParameterType $type
+    ): string {
+        return match (true) {
+            $value === null => 'NULL',
+            // two minus signs in a row would start a comment
+            is_int($value) => $value < 0 ? sprintf('(%d)', $value) : (string)$value,
+            $type === ParameterType::LARGE_OBJECT, $type === ParameterType::BINARY => '0x' . bin2hex($value),
+            // the quote is the only character with a meaning in a text of SQL Server
+            default => "N'" . str_replace("'", "''", $value) . "'",
+        };
     }
 
     private function createParameter(
