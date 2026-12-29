@@ -84,6 +84,11 @@ final class OracleSqlTranslatorTest extends TestCase
             "SELECT id FROM t WHERE a LIKE 'x%' ESCAPE '\\' AND (b NOT LIKE 'x%' OR b IS NULL)"
             . " AND (c LIKE '%' OR c IS NULL)",
         ];
+        yield 'patterns in a function or a column' => [
+            "SELECT id FROM t WHERE LOWER(a) LIKE LOWER('x%') AND b LIKE CONCAT(c, '%') AND LOWER(d) LIKE UPPER( '%' ) AND e LIKE f.g",
+            "SELECT id FROM t WHERE LOWER(a) LIKE LOWER('x%') AND b LIKE CONCAT(c, '%')"
+            . " AND (LOWER(d) LIKE UPPER( '%' ) OR LOWER(d) IS NULL) AND e LIKE f.g",
+        ];
         yield 'the opposite of a comparison' => [
             "SELECT id FROM t WHERE NOT (a = 'x' OR b = 1)",
             "SELECT id FROM t WHERE NOT ((a = 'x' AND a IS NOT NULL) OR b = 1)",
@@ -168,6 +173,16 @@ final class OracleSqlTranslatorTest extends TestCase
             . ' AND (b + :p1 - BITAND(b, :p1)) <> :p2',
             $sql->toSql(['x' => str_repeat('y', 4001)])
         );
+    }
+
+    public function testParameterInAFunctionBehindLike(): void
+    {
+        $sql = (new OracleSqlTranslator())->translate('SELECT id FROM t WHERE LOWER(a) LIKE LOWER(:x)');
+
+        self::assertSame('SELECT id FROM t WHERE LOWER(a) LIKE LOWER(:b_x)', $sql->toSql(['x' => 'y%']));
+        self::assertSame(['x' => 'b_x'], $sql->getBindNames(['x' => 'y%']));
+        self::assertSame('SELECT id FROM t WHERE LOWER(a) IS NULL', $sql->toSql(['x' => '']));
+        self::assertSame([], $sql->getBindNames(['x' => '']));
     }
 
     public function testEachRowOfAnInsertIsAStatement(): void

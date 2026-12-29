@@ -124,6 +124,9 @@ final readonly class OracleSqlConditionReader
                 return null;
             }
             $values = [['fragment', $this->createFragment($values)]];
+        } elseif (($operator === 'LIKE' || $operator === 'NOT LIKE') && !$this->isValue($values[0])) {
+            // LOWER(?), or a column
+            $values = [['fragment', $this->createFragment($values, $this->findChangedCase($values))]];
         }
 
         $suffix = '';
@@ -291,10 +294,29 @@ final readonly class OracleSqlConditionReader
     }
 
     /**
+     * The value in LOWER(value) or UPPER(value), null when it is anything else.
+     *
      * @param list<array{string, mixed}> $tokens
      */
-    public function createFragment(array $tokens): OracleSqlFragment
+    private function findChangedCase(array $tokens): ?OracleSqlPart
     {
+        $tokens = array_values(array_filter($tokens, static fn (array $token): bool => $token[0] !== 'space'));
+
+        return count($tokens) === 4
+            && $tokens[0][0] === 'word'
+            && in_array(strtoupper($tokens[0][1]), ['LOWER', 'UPPER'], true)
+            && $this->isValue($tokens[2])
+                ? $this->createValue($tokens[2])
+                : null;
+    }
+
+    /**
+     * @param list<array{string, mixed}> $tokens
+     */
+    public function createFragment(
+        array $tokens,
+        ?OracleSqlPart $changedCaseOf = null
+    ): OracleSqlFragment {
         $parts = [];
         $sql = '';
         foreach ($tokens as $token) {
@@ -308,6 +330,6 @@ final readonly class OracleSqlConditionReader
         }
         $parts[] = $sql;
 
-        return new OracleSqlFragment($parts);
+        return new OracleSqlFragment($parts, null, $changedCaseOf);
     }
 }
