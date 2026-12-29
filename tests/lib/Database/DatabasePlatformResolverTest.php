@@ -14,6 +14,7 @@ use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\OraclePlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Doctrine\DBAL\Platforms\SQLServerPlatform;
 use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformName;
 use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -33,6 +34,7 @@ final class DatabasePlatformResolverTest extends TestCase
         yield 'PostgreSQL' => [new PostgreSQLPlatform(), DatabasePlatformName::PostgreSQL];
         yield 'SQLite' => [new SQLitePlatform(), DatabasePlatformName::SQLite];
         yield 'Oracle' => [new OraclePlatform(), DatabasePlatformName::Oracle];
+        yield 'SQL Server' => [new SQLServerPlatform(), DatabasePlatformName::SQLServer];
     }
 
     #[DataProvider('providePlatforms')]

@@ -19,4 +19,5 @@ enum DatabasePlatformName: string
 
     case SQLite = 'sqlite';
     case Oracle = 'oracle';
+    case SQLServer = 'sqlserver';
 }
