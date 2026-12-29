@@ -171,6 +171,14 @@ then deletes the rows that refer to it.
 The driver for Microsoft SQL Server is **in preparation**: its own tests run on SQL Server 2022, the Platform as a whole
 is not released for it yet. It uses the PHP extension `sqlsrv` and Microsoft's ODBC driver.
 
+### Not tested on SQL Server yet
+
+- The complete test suites of the Platform's core.
+- The helpers for [lost connections, deadlocks and slow statements](#lost-connections-deadlocks-and-slow-statements).
+  Their tests with a real server run on MySQL and PostgreSQL only.
+- The export of a database's tables to a schema file. Its tests run on SQLite and MySQL only.
+- Versions other than SQL Server 2022, Azure SQL Database and Azure SQL Managed Instance.
+
 ### Indexed texts take at most 840 characters
 
 SQL Server cannot index a text without a length, and an index entry takes at most 1,700 bytes. A text that is part of an

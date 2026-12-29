@@ -253,7 +253,7 @@ jobs:
                 run: php --ri oci8
 
             -   name: Run test suite vs Oracle
-                run: composer run-script test
+                run: composer run-script test -- --display-skipped
                 env:
                     ORACLE_DATABASE_URL: "oci8://testdb:testdb@127.0.0.1:${{ job.services.oracle.ports[1521] }}/${{ matrix.oracle.service }}"
 
@@ -309,7 +309,7 @@ jobs:
                 run: php --ri sqlsrv
 
             -   name: Run test suite vs SQL Server
-                run: composer run-script test
+                run: composer run-script test -- --display-skipped
                 env:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
 
