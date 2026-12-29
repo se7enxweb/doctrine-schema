@@ -14,6 +14,7 @@
     },
     "require-dev": {
         "doctrine/doctrine-bundle": "^2.5",
+        "doctrine/migrations": "^3.4",
         "phpstan/phpstan": "^2.0",
         "phpstan/phpstan-phpunit": "^2.0",
         "phpstan/phpstan-symfony": "^2.0",
