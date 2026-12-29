@@ -23,6 +23,7 @@ use Ibexa\DoctrineSchema\Database\Oracle\OracleDriver;
 use Ibexa\DoctrineSchema\Importer\SchemaImporter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -136,6 +137,30 @@ final class OracleDriverTest extends TestCase
             $connection->fetchAssociative('SELECT p.size, COUNT(*) AS Zahl FROM ds_parent p GROUP BY p.size')
         );
         self::assertSame(1, $connection->fetchOne('SELECT 1'));
+    }
+
+    /**
+     * The Doctrine bundle sets "utf8" when the configuration names no encoding.
+     */
+    #[TestWith(['utf8'])]
+    #[TestWith(['utf8mb4'])]
+    #[TestWith(['UTF-8'])]
+    public function testEveryNameOfUnicodeKeepsEveryCharacter(string $charset): void
+    {
+        $text = "\u{e4} \u{4e2d} \u{1f600}";
+        $connection = DriverManager::getConnection(
+            ['charset' => $charset] + $this->getConnection()->getParams(),
+            $this->getConnection()->getConfiguration()
+        );
+        $connection->insert('ds_parent', ['name' => $text, 'action' => 'a', 'data' => $text]);
+
+        foreach ([$connection, $this->getConnection()] as $reader) {
+            self::assertSame(
+                ['name' => $text, 'data' => $text],
+                $reader->fetchAssociative('SELECT name, data FROM ds_parent WHERE name = ?', [$text])
+            );
+        }
+        $connection->close();
     }
 
     public function testEmptyTextIsFound(): void

@@ -35,7 +35,7 @@ final class SqlServerDriver extends AbstractSQLServerDriver
         }
 
         $options = ($params['driverOptions'] ?? []) + [
-            'CharacterSet' => $params['charset'] ?? 'UTF-8',
+            'CharacterSet' => $this->getCharacterSet($params['charset'] ?? null),
             'ReturnDatesAsStrings' => true,
             'MultipleActiveResultSets' => false,
         ];
@@ -63,5 +63,19 @@ final class SqlServerDriver extends AbstractSQLServerDriver
     public function getExceptionConverter(): ExceptionConverter
     {
         return new SqlServerExceptionConverter(parent::getExceptionConverter());
+    }
+
+    /**
+     * The Doctrine bundle asks for "utf8" when the configuration names no encoding. SQL Server knows that name
+     * only as "UTF-8".
+     */
+    private function getCharacterSet(?string $charset): string
+    {
+        $charset ??= 'utf8';
+
+        return match (strtolower($charset)) {
+            'utf8', 'utf-8', 'utf8mb4' => 'UTF-8',
+            default => $charset,
+        };
     }
 }

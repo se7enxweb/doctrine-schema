@@ -53,7 +53,7 @@ final class OracleDriver extends AbstractOracleDriver
             (string)($params['user'] ?? ''),
             (string)($params['password'] ?? ''),
             $this->getEasyConnectString($params),
-            (string)($params['charset'] ?? 'AL32UTF8'),
+            $this->getCharacterSet($params['charset'] ?? null),
         ];
         $isPersistent = !empty($params['persistent']);
         $key = hash('sha256', serialize($arguments));
@@ -93,5 +93,19 @@ final class OracleDriver extends AbstractOracleDriver
     public function getExceptionConverter(): ExceptionConverter
     {
         return new OracleExceptionConverter(parent::getExceptionConverter());
+    }
+
+    /**
+     * The Doctrine bundle asks for "utf8" when the configuration names no encoding. The character set
+     * Oracle calls "UTF8" has no characters of four bytes.
+     */
+    private function getCharacterSet(?string $charset): string
+    {
+        $charset ??= 'utf8';
+
+        return match (strtolower($charset)) {
+            'utf8', 'utf-8', 'utf8mb4' => 'AL32UTF8',
+            default => $charset,
+        };
     }
 }

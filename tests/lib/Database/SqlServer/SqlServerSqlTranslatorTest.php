@@ -51,6 +51,36 @@ final class SqlServerSqlTranslatorTest extends TestCase
             [1, 2],
         ];
         yield 'the same column elsewhere' => ['SELECT size FROM t', 'SELECT size FROM t', []];
+        yield 'a column sorted twice' => [
+            'SELECT a FROM t ORDER BY t.a DESC, b, "t"."a" ASC, c OFFSET 1 ROWS',
+            'SELECT a FROM t ORDER BY t.a DESC, b, c OFFSET 1 ROWS',
+            [],
+        ];
+        yield 'a column sorted twice at the end' => [
+            'SELECT a FROM (SELECT TOP 1 a FROM t ORDER BY a, a) s ORDER BY a ASC, a DESC OFFSET ? ROWS',
+            'SELECT a FROM (SELECT TOP 1 a FROM t ORDER BY a) s ORDER BY a ASC OFFSET ? ROWS',
+            [1],
+        ];
+        yield 'the first direction of a column stays' => [
+            'SELECT a FROM t ORDER BY a ASC, a DESC',
+            'SELECT a FROM t ORDER BY a ASC',
+            [],
+        ];
+        yield 'the order of a window' => [
+            'SELECT SUM(a) OVER (PARTITION BY c ORDER BY b, b ROWS UNBOUNDED PRECEDING) FROM t ORDER BY a, a',
+            'SELECT SUM(a) OVER (PARTITION BY c ORDER BY b, b ROWS UNBOUNDED PRECEDING) FROM t ORDER BY a',
+            [],
+        ];
+        yield 'the order within a group' => [
+            "SELECT STRING_AGG(a, ',') WITHIN GROUP (ORDER BY b, b) FROM t",
+            "SELECT STRING_AGG(a, ',') WITHIN GROUP (ORDER BY b, b) FROM t",
+            [],
+        ];
+        yield 'different sorting' => [
+            'SELECT a FROM t ORDER BY COALESCE(a, ?), COALESCE(a, ?), t.a, u.a',
+            'SELECT a FROM t ORDER BY COALESCE(a, ?), COALESCE(a, ?), t.a, u.a',
+            [1, 2],
+        ];
         yield 'names in brackets' => ['SELECT [a?b] FROM [t]', 'SELECT [a?b] FROM [t]', []];
     }
 

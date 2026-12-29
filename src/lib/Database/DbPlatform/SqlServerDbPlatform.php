@@ -67,6 +67,19 @@ final class SqlServerDbPlatform extends SQLServerPlatform implements DbPlatformI
     }
 
     /**
+     * FETCH takes no 0. Every other database answers LIMIT 0 with no row.
+     */
+    protected function doModifyLimitQuery(
+        string $query,
+        ?int $limit,
+        int $offset
+    ): string {
+        return $limit === 0
+            ? parent::doModifyLimitQuery($query, 1, PHP_INT_MAX)
+            : parent::doModifyLimitQuery($query, $limit, $offset);
+    }
+
+    /**
      * @return list<string>
      */
     protected function _getCreateTableSQL(

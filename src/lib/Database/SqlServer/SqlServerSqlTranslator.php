@@ -141,12 +141,122 @@ final class SqlServerSqlTranslator
             }
         }
 
+        $parts = $this->removeRepeatedSorting($parts);
+
         // a "*" selects the column without its name in the statement
         $columnNames += array_flip($renamed);
 
         $insert = $isInsert ? $this->readInsert($parts) : null;
 
         return new SqlServerSql(array_column($parts, 1), $insert, $isInsert, $columnNames);
+    }
+
+    /**
+     * SQL Server refuses a column that is twice in ORDER BY. The second one never changes the order.
+     *
+     * The order inside OVER () and WITHIN GROUP () stays as it is written.
+     *
+     * @param list<array{string, string|SqlServerParameter}> $parts
+     *
+     * @return list<array{string, string|SqlServerParameter}>
+     */
+    private function removeRepeatedSorting(array $parts): array
+    {
+        $result = [];
+        $isWindow = [];
+        $previous = null;
+        for ($position = 0, $count = count($parts); $position < $count; ++$position) {
+            $part = $parts[$position];
+            $result[] = $part;
+            if ($part[1] === '(') {
+                $isWindow[] = $previous !== null && $this->isWord($previous, 'OVER', 'GROUP');
+            } elseif ($part[1] === ')') {
+                array_pop($isWindow);
+            }
+            if ($part[0] !== 'space') {
+                $previous = $part;
+            }
+
+            if (!$this->isWord($part, 'ORDER') || end($isWindow) === true) {
+                continue;
+            }
+
+            while (++$position < $count && $parts[$position][0] === 'space') {
+                $result[] = $parts[$position];
+            }
+            if ($position === $count || !$this->isWord($parts[$position], 'BY')) {
+                --$position;
+                continue;
+            }
+            $result[] = $parts[$position];
+
+            $sortings = [[]];
+            $depth = 0;
+            while (++$position < $count) {
+                $text = $parts[$position][1];
+                if ($text === '(') {
+                    ++$depth;
+                } elseif ($depth === 0 && ($text === ')' || $this->isWord($parts[$position], 'OFFSET', 'FOR'))) {
+                    break;
+                } elseif ($text === ')') {
+                    --$depth;
+                } elseif ($depth === 0 && $text === ',') {
+                    $sortings[] = [];
+                    continue;
+                }
+                $sortings[array_key_last($sortings)][] = $parts[$position];
+            }
+            --$position;
+
+            $seen = [];
+            foreach ($sortings as $sorting) {
+                $column = $this->getSortedColumn($sorting);
+                if ($column !== null && isset($seen[$column])) {
+                    // the space in front of OFFSET
+                    $last = end($sorting);
+                    if ($last !== false && $last[0] === 'space') {
+                        $result[] = $last;
+                    }
+                    continue;
+                }
+                if ($seen !== []) {
+                    $result[] = ['operator', ','];
+                }
+                $seen[$column ?? '#' . count($seen)] = true;
+                array_push($result, ...$sorting);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param list<array{string, string|SqlServerParameter}> $sorting
+     */
+    private function getSortedColumn(array $sorting): ?string
+    {
+        $column = '';
+        foreach ($sorting as $part) {
+            [$type, $text] = $part;
+            if (!is_string($text) || !($type === 'space' || $type === 'word' || $type === 'quoted' || $text === '.')) {
+                return null;
+            }
+            if ($type !== 'space' && !$this->isWord($part, 'ASC', 'DESC')) {
+                $column .= strtolower(trim($text, '"[]'));
+            }
+        }
+
+        return $column;
+    }
+
+    /**
+     * @param array{string, string|SqlServerParameter} $part
+     */
+    private function isWord(
+        array $part,
+        string ...$words
+    ): bool {
+        return $part[0] === 'word' && is_string($part[1]) && in_array(strtoupper($part[1]), $words, true);
     }
 
     /**
