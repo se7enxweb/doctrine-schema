@@ -29,4 +29,17 @@ final class SqlServerException extends AbstractException
             (int)$errors[0]['code']
         );
     }
+
+    /**
+     * Has the state and the code of the error that ended the transaction, so that a deadlock is still one.
+     */
+    public static function transactionEnded(self $cause): self
+    {
+        return new self(
+            'SQL Server ended the transaction after an earlier error, nothing of it is saved. ' . $cause->getMessage(),
+            $cause->getSQLState(),
+            $cause->getCode(),
+            $cause
+        );
+    }
 }

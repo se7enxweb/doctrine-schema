@@ -244,6 +244,63 @@ final class SqlServerDriverTest extends TestCase
         self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
     }
 
+    /**
+     * "abc" is no number: this error ends the transaction, and a TRUNCATE of a table with children does it too.
+     */
+    #[TestWith(["SELECT id FROM ds_parent WHERE id = 'abc'"])]
+    #[TestWith(['TRUNCATE TABLE ds_parent'])]
+    public function testNothingIsSavedAfterTheServerEndedTheTransaction(string $sql): void
+    {
+        $connection = $this->getConnection();
+        $connection->beginTransaction();
+        $connection->insert('ds_parent', ['name' => 'before']);
+        // a transaction inside the first one has a savepoint
+        $connection->beginTransaction();
+        $this->assertStatementFails($connection, $sql);
+        $connection->rollBack();
+
+        $this->assertStatementFails($connection, "INSERT INTO ds_parent (name) VALUES ('after')");
+
+        try {
+            $connection->commit();
+            self::fail('The transaction was saved.');
+        } catch (DriverException $exception) {
+            self::assertStringContainsString('SQL Server ended the transaction', $exception->getMessage());
+        }
+
+        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+
+        $connection->beginTransaction();
+        $connection->insert('ds_parent', ['name' => 'later']);
+        $connection->commit();
+        self::assertSame('later', $connection->fetchOne('SELECT name FROM ds_parent'));
+    }
+
+    public function testATransactionGoesOnAfterAnErrorOfOneStatement(): void
+    {
+        $connection = $this->getConnection();
+        $connection->beginTransaction();
+        $connection->insert('ds_parent', ['id' => 7, 'name' => 'a']);
+        $this->assertStatementFails($connection, "INSERT INTO ds_parent (id, name) VALUES (7, 'b')");
+        $connection->insert('ds_parent', ['id' => 8, 'name' => 'c']);
+        $connection->commit();
+
+        self::assertSame(['a', 'c'], $connection->fetchFirstColumn('SELECT name FROM ds_parent ORDER BY name'));
+    }
+
+    private function assertStatementFails(
+        Connection $connection,
+        string $sql
+    ): void {
+        try {
+            $connection->executeStatement($sql);
+        } catch (DriverException) {
+            return;
+        }
+
+        self::fail('The statement was accepted: ' . $sql);
+    }
+
     public function testUniqueConstraint(): void
     {
         $connection = $this->getConnection();
