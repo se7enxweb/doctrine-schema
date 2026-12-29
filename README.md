@@ -176,7 +176,7 @@ changes, no statement is added and none is repeated.
 | `reconnect` | `false` | `true`, after reading the risk below | Opens a lost connection again and repeats the `SELECT` that failed, once. A connection without a statement for 5 seconds is checked with `SELECT 1` before the next one. |
 | `deadlock_retries` | `0` | `3` | How often a single statement is sent again after the database chose it as the victim of a deadlock. The database has taken it back completely, so it is never applied twice. |
 | `deadlock_retry_wait` | `50` | `50` | Milliseconds between two tries. |
-| `slow_query_threshold` | `0` | `1000` while looking for slow statements | Logs statements that take this many milliseconds or more, to the channel `doctrine` and without their values. `0` logs none. |
+| `slow_query_threshold` | `0` | `1000` while looking for slow statements | Logs statements that take this many milliseconds or more, to the channel `doctrine`. Bound values are left out; texts, numbers and comments in the SQL are replaced. `0` logs none. |
 
 To switch them on:
 
@@ -191,7 +191,10 @@ ibexa_doctrine_schema:
 
 **What is never repeated**
 
-- Anything inside a transaction. The database has taken back what came before, so the error goes to the caller.
+- A text with several statements, or one that may have several. MySQL and SQL Server save each of them on its own, so the
+  first ones would run twice.
+- Anything inside a transaction, also one opened with `BEGIN`, `SET autocommit = 0` or
+  `SET IMPLICIT_TRANSACTIONS ON`. The database has taken back what came before, so the error goes to the caller.
 - A write after a lost connection. Nobody can know whether it arrived, so the error goes to the caller.
 
 **The risk of `reconnect`.** The new connection starts empty. What the project had set on the old one is gone: session

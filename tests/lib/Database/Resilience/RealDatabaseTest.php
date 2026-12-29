@@ -124,6 +124,63 @@ final class RealDatabaseTest extends TestCase
         self::assertSame([11, 11], [$this->getTotal(1), $this->getTotal(2)]);
     }
 
+    public function testSeveralStatementsAreNotSentAgainAfterADeadlockInTheSecond(): void
+    {
+        $connection = $this->connectToServer($this->switchedOn());
+        $this->createTable($connection);
+        $connection->executeStatement('INSERT INTO resilience (id, total) VALUES (0, 0)');
+
+        try {
+            $this->runIntoDeadlock(
+                $connection,
+                'UPDATE resilience SET total = total + 1 WHERE id = 0;'
+                . ' UPDATE resilience SET total = total + 1 WHERE id IN (1, 2)'
+            );
+            self::fail('The deadlock has to reach the caller.');
+        } catch (DeadlockException) {
+            self::assertSame([], $this->messages);
+        }
+
+        // MySQL has saved the first statement on its own, PostgreSQL takes back both
+        self::assertSame(
+            [$this->isPostgreSql($connection) ? 0 : 1, 10, 10],
+            [$this->getTotal(0), $this->getTotal(1), $this->getTotal(2)]
+        );
+    }
+
+    public function testNothingIsSentAgainInATransactionOpenedByAStatement(): void
+    {
+        $ways = [
+            static fn (Connection $connection, string $sql): mixed => $connection->executeStatement($sql),
+            static fn (Connection $connection, string $sql): mixed => $connection->executeQuery($sql),
+            static fn (Connection $connection, string $sql): mixed => $connection->prepare($sql)->executeStatement(),
+        ];
+        $openings = ['/* opened by hand */ BEGIN', 'START TRANSACTION'];
+        if (!$this->isPostgreSql($this->connectToServer(new ResilienceOptions()))) {
+            $openings[] = 'SET autocommit = 0';
+        }
+
+        foreach ($openings as $sql) {
+            foreach ($ways as $send) {
+                $this->messages = [];
+                $connection = $this->connectToServer($this->switchedOn());
+                $this->createTable($connection);
+                $send($connection, $sql);
+                $connection->executeStatement('UPDATE resilience SET total = total + 1 WHERE id = 1');
+                $this->cut($connection);
+
+                try {
+                    $connection->fetchOne('SELECT total FROM resilience WHERE id = 1');
+                    self::fail('The first write of the transaction is gone, so the caller has to hear of it: ' . $sql);
+                } catch (DriverException) {
+                    self::assertSame([], $this->messages);
+                }
+
+                self::assertSame(0, $this->getTotal(1));
+            }
+        }
+    }
+
     public function testDeadlockIsReportedAsBeforeWhenSwitchedOff(): void
     {
         $connection = $this->connectToServer(new ResilienceOptions());
@@ -247,8 +304,10 @@ final class RealDatabaseTest extends TestCase
             ->fetchOne('SELECT total FROM resilience WHERE id = ?', [$id]);
     }
 
-    private function runIntoDeadlock(Connection $connection): void
-    {
+    private function runIntoDeadlock(
+        Connection $connection,
+        string $sql = 'UPDATE resilience SET total = total + 1 WHERE id IN (1, 2)'
+    ): void {
         $errors = $this->createTemporaryDirectory() . '/errors';
         $process = proc_open(
             [PHP_BINARY, __DIR__ . '/_scripts/rival.php'],
@@ -262,7 +321,7 @@ final class RealDatabaseTest extends TestCase
         try {
             self::assertSame("ready\n", fgets($pipes[1]), (string)file_get_contents($errors));
             // takes row 1, then waits for row 2
-            $connection->executeStatement('UPDATE resilience SET total = total + 1 WHERE id IN (1, 2)');
+            $connection->executeStatement($sql);
         } finally {
             fclose($pipes[1]);
             $exitCode = proc_close($process);

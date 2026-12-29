@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Ibexa\Tests\DoctrineSchema\Database\Resilience;
 
+use Closure;
 use Doctrine\DBAL\Driver;
 use Doctrine\DBAL\Driver\AbstractException;
 use Doctrine\DBAL\Driver\API\MySQL\ExceptionConverter;
@@ -22,7 +23,9 @@ use Ibexa\DoctrineSchema\Database\Resilience\ResilienceOptions;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilientDriver;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilientStatement;
+use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Stringable;
@@ -159,18 +162,7 @@ final class ResilientConnectionTest extends TestCase
 
     public function testSlowStatementIsLoggedWithoutValues(): void
     {
-        $logger = new class() extends AbstractLogger {
-            /** @var list<array<string, mixed>> */
-            public array $contexts = [];
-
-            public function log(
-                $level,
-                string|Stringable $message,
-                array $context = []
-            ): void {
-                $this->contexts[] = $context;
-            }
-        };
+        $logger = $this->createLogger();
 
         $statement = self::createStub(Statement::class);
         $statement->method('execute')->willReturnCallback(static function (): Result {
@@ -189,6 +181,108 @@ final class ResilientConnectionTest extends TestCase
         self::assertCount(1, $logger->contexts);
         self::assertSame('SELECT id FROM t WHERE email = ?', $logger->contexts[0]['sql']);
         self::assertStringNotContainsString('somebody', (string)json_encode($logger->contexts));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(Connection, string): mixed}>
+     */
+    public static function provideWaysToSend(): iterable
+    {
+        yield 'exec' => [static fn (Connection $connection, string $sql): mixed => $connection->exec($sql)];
+        yield 'query' => [static fn (Connection $connection, string $sql): mixed => $connection->query($sql)];
+        yield 'prepare' => [static fn (Connection $connection, string $sql): mixed => $connection->prepare($sql)->execute()];
+    }
+
+    /**
+     * @param Closure(Connection, string): mixed $send
+     */
+    #[DataProvider('provideWaysToSend')]
+    public function testNothingIsRepeatedInATransactionOpenedByAStatement(Closure $send): void
+    {
+        foreach (['BEGIN', "/* a */ -- b\n START TRANSACTION", 'SET autocommit=0', 'SET IMPLICIT_TRANSACTIONS ON'] as $sql) {
+            foreach ([self::DEADLOCK, self::GONE_AWAY] as $code) {
+                $connection = $this->connect([$this->createConnection([null, $code])]);
+                $send($connection, $sql);
+
+                try {
+                    $send($connection, 'SELECT id FROM t');
+                    self::fail('The error has to reach the caller after ' . $sql);
+                } catch (Exception $exception) {
+                    self::assertSame($code, $exception->getCode());
+                }
+            }
+        }
+    }
+
+    /**
+     * @param Closure(Connection, string): mixed $send
+     */
+    #[DataProvider('provideWaysToSend')]
+    public function testStatementIsRepeatedAgainAfterATransactionEndedByAStatement(Closure $send): void
+    {
+        foreach (
+            [['BEGIN', 'COMMIT'], ['BEGIN', '/* a */ ROLLBACK'], ['SET autocommit = 0', 'SET autocommit = 1']] as [$begin, $end]
+        ) {
+            $connection = $this->connect([$this->createConnection([null, null, self::DEADLOCK, null])]);
+            $send($connection, $begin);
+            $send($connection, $end);
+            $send($connection, 'UPDATE t SET a = 1');
+
+            self::assertSame(1, $this->connections);
+        }
+    }
+
+    public function testNothingIsRepeatedInATransactionOnlyTheConnectionKnowsOf(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->beginTransaction();
+        $connection = $this->connect([$this->createConnection([self::DEADLOCK], $pdo)]);
+
+        $this->expectExceptionCode(self::DEADLOCK);
+        $connection->exec('UPDATE t SET a = 1');
+    }
+
+    public function testSeveralStatementsAreNotRepeated(): void
+    {
+        foreach ([self::DEADLOCK, self::GONE_AWAY] as $code) {
+            foreach (['SELECT 1; UPDATE t SET a = 1', 'UPDATE t SET a = 1; UPDATE t SET b = 1'] as $sql) {
+                $connection = $this->connect([$this->createConnection([$code])]);
+                try {
+                    $connection->exec($sql);
+                    self::fail('The error has to reach the caller.');
+                } catch (Exception $exception) {
+                    self::assertSame($code, $exception->getCode());
+                }
+            }
+        }
+    }
+
+    public function testDeadlockIsLoggedWithoutTheValuesInTheText(): void
+    {
+        $logger = $this->createLogger();
+        $connection = $this->connect(
+            [$this->createConnection([self::DEADLOCK, null])],
+            new ResilienceOptions(deadlockRetries: 1, deadlockRetryWait: 0),
+            $logger
+        );
+        $connection->exec("UPDATE t SET email = 'somebody@example.com' WHERE id = 4711");
+
+        self::assertSame(['UPDATE t SET email = ? WHERE id = ?'], array_column($logger->contexts, 'sql'));
+    }
+
+    public function testSlowStatementIsLoggedWithoutTheValuesInTheText(): void
+    {
+        $logger = $this->createLogger();
+        $inner = self::createStub(Connection::class);
+        $inner->method('exec')->willReturnCallback(static function (): int {
+            usleep(5000);
+
+            return 1;
+        });
+        $this->connect([$inner], new ResilienceOptions(slowQueryThreshold: 3), $logger)
+            ->exec("DELETE FROM t WHERE email = 'somebody@example.com'");
+
+        self::assertSame(['DELETE FROM t WHERE email = ?'], array_column($logger->contexts, 'sql'));
     }
 
     public function testSwitchedOffTheDriverStaysAsItIs(): void
@@ -250,10 +344,31 @@ final class ResilientConnectionTest extends TestCase
     }
 
     /**
+     * @return AbstractLogger&object{contexts: list<array<string, mixed>>}
+     */
+    private function createLogger(): AbstractLogger
+    {
+        return new class() extends AbstractLogger {
+            /** @var list<array<string, mixed>> */
+            public array $contexts = [];
+
+            public function log(
+                $level,
+                string|Stringable $message,
+                array $context = []
+            ): void {
+                $this->contexts[] = $context;
+            }
+        };
+    }
+
+    /**
      * @param list<int|null> $answers error of each statement in turn, null for none
      */
-    private function createConnection(array $answers): Connection
-    {
+    private function createConnection(
+        array $answers,
+        ?PDO $native = null
+    ): Connection {
         $next = function () use (&$answers): void {
             self::assertNotEmpty($answers, 'More statements than expected.');
             $code = array_shift($answers);
@@ -262,7 +377,15 @@ final class ResilientConnectionTest extends TestCase
             }
         };
 
+        $statement = self::createStub(Statement::class);
+        $statement->method('execute')->willReturnCallback(static function () use ($next): Result {
+            $next();
+
+            return self::createStub(Result::class);
+        });
         $connection = self::createStub(Connection::class);
+        $connection->method('getNativeConnection')->willReturn($native ?? $connection);
+        $connection->method('prepare')->willReturn($statement);
         $connection->method('query')->willReturnCallback(static function () use ($next): Result {
             $next();
 

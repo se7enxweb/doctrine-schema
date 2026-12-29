@@ -16,6 +16,7 @@ use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\Exception\ConnectionLost;
 use Doctrine\DBAL\Exception\DeadlockException;
+use PDO;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -29,15 +30,18 @@ final class ResilientConnection implements Connection
     private const string LOST_MESSAGE = '/server has gone away|Lost connection to|no connection to the server'
         . '|SSL SYSCALL error|could not (?:receive data from|send data to) server|SSL connection has been closed/i';
 
-    private const string READ_STATEMENT = '/^[\s(]*(?:--[^\n]*\n\s*)*SELECT\b(?!.*\b(?:FOR\s+(?:NO\s+KEY\s+)?UPDATE|FOR\s+(?:KEY\s+)?SHARE'
-        . '|INTO|NEXTVAL|SETVAL|GET_LOCK|PG_(?:TRY_)?ADVISORY\w*)\b)/is';
-
     private Connection $connection;
 
     /** Grows with every new connection: statements prepared on an older one have to be prepared again. */
     private int $generation = 0;
 
-    private bool $isInTransaction = false;
+    /** Transactions opened and not ended, by a method or by a statement. */
+    private int $openTransactions = 0;
+
+    /** Whether every statement opens a transaction by itself, as with SET autocommit = 0. */
+    private bool $isAlwaysInTransaction = false;
+
+    private bool $isLost = false;
 
     private float $lastUse;
 
@@ -48,7 +52,8 @@ final class ResilientConnection implements Connection
         private readonly Closure $connect,
         private readonly ExceptionConverter $exceptionConverter,
         private readonly ResilienceOptions $options,
-        private readonly LoggerInterface $logger
+        private readonly LoggerInterface $logger,
+        private readonly SqlInspector $inspector = new SqlInspector()
     ) {
         $this->connection = ($this->connect)();
         $this->lastUse = microtime(true);
@@ -66,16 +71,7 @@ final class ResilientConnection implements Connection
 
     public function exec(string $sql): int|string
     {
-        $result = $this->run($sql, fn (): int|string => $this->connection->exec($sql));
-
-        // a transaction somebody opens or ends with a statement of their own
-        if (preg_match('/^\s*(?:BEGIN|START\s+TRANSACTION)\b/i', $sql) === 1) {
-            $this->isInTransaction = true;
-        } elseif (preg_match('/^\s*(?:COMMIT|ROLLBACK(?!\s+(?:WORK\s+|TRAN\w*\s+)?TO\b))\b/i', $sql) === 1) {
-            $this->isInTransaction = false;
-        }
-
-        return $result;
+        return $this->run($sql, fn (): int|string => $this->connection->exec($sql));
     }
 
     public function quote(string $value): string
@@ -94,7 +90,7 @@ final class ResilientConnection implements Connection
         $this->run('BEGIN', function (): void {
             $this->connection->beginTransaction();
         }, true);
-        $this->isInTransaction = true;
+        ++$this->openTransactions;
     }
 
     public function commit(): void
@@ -102,7 +98,7 @@ final class ResilientConnection implements Connection
         try {
             $this->connection->commit();
         } finally {
-            $this->isInTransaction = false;
+            $this->openTransactions = max(0, $this->openTransactions - 1);
             $this->lastUse = microtime(true);
         }
     }
@@ -112,7 +108,7 @@ final class ResilientConnection implements Connection
         try {
             $this->connection->rollBack();
         } finally {
-            $this->isInTransaction = false;
+            $this->openTransactions = 0;
             $this->lastUse = microtime(true);
         }
     }
@@ -143,13 +139,14 @@ final class ResilientConnection implements Connection
     /**
      * Sends a statement, and sends it again when that is safe:
      *
-     * - after a deadlock, because the database has taken the statement back,
+     * - after a deadlock when it is one statement, because the database has taken that back,
      * - after a lost connection only when it changes nothing. Whether a change arrived before the connection broke
      *   nobody can know; that is why a connection that was idle is checked before the statement is sent.
      *
      * @template T
      *
      * @param Closure(): T $send
+     * @param bool $changesNothing true when the statement is only prepared, or opens a transaction
      *
      * @return T
      *
@@ -160,7 +157,16 @@ final class ResilientConnection implements Connection
         Closure $send,
         bool $changesNothing = false
     ): mixed {
-        $this->reconnectWhenIdleConnectionIsLost();
+        // asked before, because the database ends the transaction together with a deadlock
+        $isInTransaction = $this->isInTransaction();
+        if (!$isInTransaction) {
+            $this->reconnectWhenIdleConnectionIsLost();
+        }
+        if (!$changesNothing) {
+            // also when it fails: a text of several statements can have opened one before
+            $this->openTransactions = $this->inspector->getOpenTransactions($sql, $this->openTransactions);
+            $this->isAlwaysInTransaction = $this->inspector->getImplicitTransactions($sql) ?? $this->isAlwaysInTransaction;
+        }
 
         $deadlocks = 0;
         $isReconnected = false;
@@ -173,15 +179,20 @@ final class ResilientConnection implements Connection
                 return $result;
             } catch (Exception $exception) {
                 $this->logWhenSlow($sql, $start);
-                if ($this->isInTransaction) {
+                $isLost = $this->isConnectionLost($exception);
+                $this->isLost = $this->isLost || $isLost;
+                if ($isInTransaction) {
+                    // the caller has to end it, even when only the connection knew of it
+                    $this->openTransactions = $isLost ? max(1, $this->openTransactions) : $this->openTransactions;
+
                     throw $exception;
                 }
 
-                if ($this->isConnectionLost($exception)) {
+                if ($isLost) {
                     if (
                         !$this->options->reconnect
                         || $isReconnected
-                        || (!$changesNothing && preg_match(self::READ_STATEMENT, $sql) !== 1)
+                        || (!$changesNothing && !$this->inspector->isRead($sql))
                     ) {
                         throw $exception;
                     }
@@ -190,11 +201,12 @@ final class ResilientConnection implements Connection
                 } elseif (
                     $deadlocks < $this->options->deadlockRetries
                     && $this->exceptionConverter->convert($exception, null) instanceof DeadlockException
+                    && $this->inspector->isSingleStatement($sql)
                 ) {
                     ++$deadlocks;
                     $this->logger->notice(
                         'A statement lost a deadlock and is sent again ({try} of {tries}).',
-                        ['try' => $deadlocks, 'tries' => $this->options->deadlockRetries, 'sql' => $sql]
+                        ['try' => $deadlocks, 'tries' => $this->options->deadlockRetries, 'sql' => $this->inspector->removeValues($sql)]
                     );
                     usleep($this->options->deadlockRetryWait * 1000);
                 } else {
@@ -210,7 +222,6 @@ final class ResilientConnection implements Connection
     {
         if (
             !$this->options->reconnect
-            || $this->isInTransaction
             || microtime(true) - $this->lastUse < $this->options->idleCheckAfter
         ) {
             return;
@@ -235,7 +246,20 @@ final class ResilientConnection implements Connection
             ['reason' => $reason->getMessage()]
         );
         $this->connection = ($this->connect)();
+        $this->isLost = false;
         ++$this->generation;
+    }
+
+    private function isInTransaction(): bool
+    {
+        if ($this->openTransactions > 0 || $this->isAlwaysInTransaction) {
+            return true;
+        }
+
+        // what no statement has said, such as a setting of the connection; a lost one gives no answer
+        $native = $this->isLost ? null : $this->connection->getNativeConnection();
+
+        return $native instanceof PDO && $native->inTransaction();
     }
 
     private function isConnectionLost(Exception $exception): bool
@@ -246,7 +270,7 @@ final class ResilientConnection implements Connection
     }
 
     /**
-     * The values of a statement are left out: they can be personal.
+     * The values are left out, the bound ones and those in the text: they can be personal.
      */
     private function logWhenSlow(
         string $sql,
@@ -260,7 +284,7 @@ final class ResilientConnection implements Connection
         if ($milliseconds >= $this->options->slowQueryThreshold) {
             $this->logger->warning('Slow database statement: {milliseconds} ms', [
                 'milliseconds' => $milliseconds,
-                'sql' => $sql,
+                'sql' => $this->inspector->removeValues($sql),
             ]);
         }
     }
