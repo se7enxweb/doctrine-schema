@@ -138,6 +138,11 @@ final class MigrationsTest extends TestCase
         $statement = (new PDO('sqlite:' . $this->path))->query($sql);
         self::assertNotFalse($statement);
 
-        return array_map('strval', array_values($statement->fetchAll(PDO::FETCH_COLUMN)));
+        $values = [];
+        while (is_string($value = $statement->fetchColumn())) {
+            $values[] = $value;
+        }
+
+        return $values;
     }
 }
