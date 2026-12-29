@@ -40,7 +40,9 @@ use const PHP_VERSION_ID;
  * Savepoints alone do not count: they are sent together with the BEGIN IMMEDIATE. So Doctrine's beginTransaction() never
  * fails, not even a nested one, which Doctrine would go on counting.
  *
- * BEGIN, COMMIT and ROLLBACK are sent as SQL because PDO before PHP 8.4 only knows the transactions it began itself.
+ * PDO has no BEGIN IMMEDIATE, so BEGIN, COMMIT and ROLLBACK are sent as SQL. PDO before PHP 8.4 only knows the
+ * transactions it began itself, and is therefore told of these: Doctrine Migrations asks PDO whether there is anything to
+ * commit, and without a commit everything is lost when the connection closes.
  * Doctrine calls beginTransaction() for the outermost level only; the levels within are savepoints, which pass through.
  */
 final class Connection extends AbstractConnectionMiddleware
@@ -216,6 +218,7 @@ final class Connection extends AbstractConnectionMiddleware
         }
 
         $this->active = false;
+        $this->tellPdoOfTheEnd();
         $this->gate->release();
 
         return true;
@@ -305,15 +308,26 @@ final class Connection extends AbstractConnectionMiddleware
             return $this->runSingleWrite($execute);
         }
 
+        $opens = ($kind === StatementKind::BEGIN || $kind === StatementKind::SAVEPOINT) && !$this->isInTransaction();
+        if ($opens) {
+            $this->tellPdoOfTheStart();
+        }
+
         try {
             $result = $execute();
         } catch (DriverException $e) {
             $this->noticeEndedTransaction($e);
+            if ($opens) {
+                $this->tellPdoOfTheEnd();
+            }
 
             throw $e;
         }
 
         $this->noticeTransactionSql($kind, $sql);
+        if ($kind === StatementKind::END || $kind === StatementKind::RELEASE) {
+            $this->tellPdoOfTheEnd();
+        }
 
         return $result;
     }
@@ -389,6 +403,7 @@ final class Connection extends AbstractConnectionMiddleware
         } catch (DriverException $e) {
             // For Doctrine the transaction is open: what follows must not be written piece by piece
             $this->active = false;
+            $this->tellPdoOfTheEnd();
             $this->aborted = $e->getMessage();
             $this->gate->release();
 
@@ -398,6 +413,7 @@ final class Connection extends AbstractConnectionMiddleware
 
     private function start(): void
     {
+        $this->tellPdoOfTheStart();
         $wait = $this->settings->getTransactionWait();
         $deadline = microtime(true) + $wait;
         $this->queueUp($deadline, sprintf('the transaction could not start within %s s', $wait));
@@ -442,6 +458,7 @@ final class Connection extends AbstractConnectionMiddleware
                 throw $e;
             }
         } finally {
+            $this->tellPdoOfTheEnd();
             $this->gate->release();
         }
     }
@@ -592,6 +609,7 @@ final class Connection extends AbstractConnectionMiddleware
 
         $this->active = false;
         $this->aborted = $e->getMessage();
+        $this->tellPdoOfTheEnd();
         $this->gate->release();
     }
 
@@ -611,6 +629,45 @@ final class Connection extends AbstractConnectionMiddleware
         $this->pdo->exec('ROLLBACK');
 
         return false;
+    }
+
+    /**
+     * PDO before PHP 8.4 notices only its own BEGIN. SQL that PDO does not notice ends the transaction of that BEGIN at
+     * once, so the BEGIN IMMEDIATE can follow. This plain BEGIN has not locked anything.
+     *
+     * @throws DriverException
+     */
+    private function tellPdoOfTheStart(): void
+    {
+        if (PHP_VERSION_ID >= 80400 || $this->pdo->inTransaction()) {
+            return;
+        }
+
+        try {
+            $this->pdo->beginTransaction();
+            $this->pdo->exec('COMMIT');
+        } catch (PDOException $e) {
+            throw Exception::new($e);
+        }
+    }
+
+    /**
+     * The counterpart: PDO notices only its own COMMIT, and SQLite takes that in a transaction only.
+     */
+    private function tellPdoOfTheEnd(): void
+    {
+        if (PHP_VERSION_ID >= 80400 || !$this->pdo->inTransaction()) {
+            return;
+        }
+
+        try {
+            $this->pdo->exec('BEGIN');
+        } catch (PDOException $e) {
+            // SQLite still has a transaction open, so PDO is right
+            return;
+        }
+
+        $this->pdo->commit();
     }
 
     /**

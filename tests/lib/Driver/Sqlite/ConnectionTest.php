@@ -219,6 +219,102 @@ final class ConnectionTest extends TestCase
     }
 
     /**
+     * Others ask PDO whether a transaction is open, Doctrine Migrations for example.
+     */
+    public function testPdoKnowsWhetherATransactionIsOpen(): void
+    {
+        $connection = $this->connect();
+        $pdo = $connection->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $pdo);
+        self::assertFalse($pdo->inTransaction());
+
+        foreach (['commit', 'rollBack'] as $end) {
+            $connection->beginTransaction();
+            $connection->insert('saved', ['name' => $end]);
+            self::assertTrue($pdo->inTransaction());
+            $connection->beginTransaction();
+            self::assertTrue($pdo->inTransaction());
+            $connection->rollBack();
+            self::assertTrue($pdo->inTransaction(), 'Only the savepoint has ended.');
+            $connection->$end();
+            self::assertFalse($pdo->inTransaction());
+        }
+        self::assertSame(['commit'], $this->names($this->connectWithDoctrinesDriver()));
+
+        // an error that ends nothing, and one with which SQLite ends the transaction
+        foreach (['INSERT' => true, 'INSERT OR ROLLBACK' => false] as $insert => $isOpen) {
+            $connection->beginTransaction();
+            $connection->insert('saved', ['name' => 'undone']);
+            try {
+                $connection->executeStatement($insert . " INTO saved (name) VALUES ('commit')");
+                self::fail('The name is taken.');
+            } catch (UniqueConstraintViolationException $e) {
+            }
+            self::assertSame($isOpen, $pdo->inTransaction());
+            $connection->rollBack();
+            self::assertFalse($pdo->inTransaction());
+        }
+
+        foreach (
+            [
+                ['BEGIN', 'COMMIT'],
+                ['BEGIN IMMEDIATE', 'ROLLBACK'],
+                ['SAVEPOINT one', 'RELEASE SAVEPOINT one'],
+            ] as [$begin, $end]
+        ) {
+            $connection->executeStatement($begin);
+            self::assertTrue($pdo->inTransaction(), $begin);
+            $connection->executeStatement($end);
+            self::assertFalse($pdo->inTransaction(), $end);
+        }
+
+        self::assertFalse($this->isWriteLockTaken());
+        self::assertSame(['commit'], $this->names($connection));
+    }
+
+    /**
+     * A transaction that could not start is none for PDO either.
+     */
+    public function testPdoKnowsThatATransactionCouldNotStart(): void
+    {
+        $connection = $this->connect(new SqliteSettings(true, SqliteSettings::WAL_AUTO, '', 1, 1, 100, 100));
+        $pdo = $connection->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $pdo);
+        $other = $this->connectWithDoctrinesDriver();
+        $other->beginTransaction();
+        $other->insert('saved', ['name' => 'other']);
+
+        $connection->beginTransaction();
+        try {
+            $connection->fetchOne('SELECT COUNT(*) FROM saved');
+            self::fail('The write lock was free.');
+        } catch (LockWaitTimeoutException $e) {
+        }
+        self::assertFalse($pdo->inTransaction());
+        $connection->rollBack();
+        $other->commit();
+
+        $connection->insert('saved', ['name' => 'own']);
+        self::assertSame(['other', 'own'], $this->names($this->connectWithDoctrinesDriver()));
+    }
+
+    /**
+     * Code can end the transaction on the PDO object, as with Doctrine's own driver.
+     */
+    public function testATransactionIsCommittedOnThePdoObject(): void
+    {
+        $connection = $this->connect();
+        $connection->beginTransaction();
+        $connection->insert('saved', ['name' => 'a']);
+        $pdo = $connection->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $pdo);
+        self::assertTrue($pdo->commit());
+
+        self::assertFalse($pdo->inTransaction());
+        self::assertSame(['a'], $this->names($this->connectWithDoctrinesDriver()));
+    }
+
+    /**
      * Code usually begins the inner transaction outside its "try". Doctrine would go on counting one that failed.
      */
     public function testANestedTransactionNeverFailsToBegin(): void
