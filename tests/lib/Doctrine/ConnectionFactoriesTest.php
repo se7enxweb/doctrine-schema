@@ -34,7 +34,7 @@ final class ConnectionFactoriesTest extends TestCase
         (new DoctrineSchemaExtension())->load([], $loaded);
 
         $container = new ContainerBuilder();
-        $container->register(self::FACTORY, ConnectionFactory::class)->setArguments([[]])->setPublic(true);
+        $container->register(self::FACTORY, ConnectionFactory::class)->setPublic(true);
         foreach ([MongoDbConnectionFactory::class, SqliteConnectionFactory::class, SqliteSettings::class] as $id) {
             $container->setDefinition($id, $loaded->getDefinition($id));
         }
