@@ -13,6 +13,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DatabaseObjectNotFoundException;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Tools\DsnParser;
 use Ibexa\DoctrineSchema\Database\Oracle\OracleMiddleware;
@@ -117,10 +118,17 @@ final readonly class TestServer
             return;
         }
 
+        // the locks of a session that was ended go a while after it
+        $connection->executeStatement('ALTER SESSION SET DDL_LOCK_TIMEOUT = 90');
         try {
             $connection->executeStatement('DROP TABLE ' . $name);
         } catch (TableNotFoundException | DatabaseObjectNotFoundException) {
             // IF EXISTS came with 23ai only
+        } catch (LockWaitTimeoutException $e) {
+            throw new RuntimeException('Still locked by: ' . $this->queryOracle(
+                "SELECT LISTAGG(s.sid || ' ' || s.status || ' since ' || s.last_call_et || ' s, ' || s.event, '; ')"
+                . ' WITHIN GROUP (ORDER BY s.sid) FROM v$locked_object l JOIN v$session s ON s.sid = l.session_id'
+            ), 0, $e);
         }
     }
 
