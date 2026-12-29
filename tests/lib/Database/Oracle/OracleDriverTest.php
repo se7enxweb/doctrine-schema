@@ -486,6 +486,40 @@ final class OracleDriverTest extends TestCase
         self::assertTrue($schemaManager->introspectSchema()->hasTable('ds_child'));
     }
 
+    /**
+     * The index is on a column whose name Oracle reserves, and gets such a name itself.
+     */
+    public function testIndexesAreRenamedAndDropped(): void
+    {
+        $connection = $this->getConnection();
+        $platform = $connection->getDatabasePlatform();
+        $schemaManager = $connection->createSchemaManager();
+        $comparator = $schemaManager->createComparator();
+        $wanted = (new SchemaImporter())->importFromSource(self::SCHEMA)->getTable('ds_parent');
+
+        $table = $schemaManager->introspectSchema()->getTable('ds_parent');
+        self::assertSame([], $platform->getAlterTableSQL($comparator->compareTables($table, $wanted)));
+
+        foreach ([['ds_parent_size', 'level'], ['level', 'size'], ['size', null]] as [$oldName, $newName]) {
+            if ($newName !== null) {
+                $wanted->renameIndex($oldName, $newName);
+            } else {
+                $wanted->dropIndex($oldName);
+            }
+
+            $statements = $platform->getAlterTableSQL($comparator->compareTables($table, $wanted));
+            self::assertCount(1, $statements);
+            $connection->executeStatement($statements[0]);
+
+            $table = $schemaManager->introspectSchema()->getTable('ds_parent');
+            self::assertFalse($table->hasIndex($oldName));
+            if ($newName !== null) {
+                self::assertSame(['size', 'name'], $table->getIndex($newName)->getColumns());
+            }
+            self::assertSame([], $platform->getAlterTableSQL($comparator->compareTables($table, $wanted)));
+        }
+    }
+
     private function getConnection(): Connection
     {
         self::assertNotNull(self::$connection);
