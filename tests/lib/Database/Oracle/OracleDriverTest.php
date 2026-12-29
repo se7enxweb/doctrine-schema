@@ -281,6 +281,98 @@ final class OracleDriverTest extends TestCase
         self::assertSame(42, $connection->lastInsertId());
     }
 
+    /**
+     * Oracle keeps 20 ids in memory and says 21 is the last number after the first one, which is not the next.
+     */
+    public function testIdsCountOnWhenTheFixedOneIsTheLastOfThoseInMemory(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'first']);
+
+        $this->assertIdsCountOnAfter([20, 60, 45], $connection, 'ds_parent');
+    }
+
+    /**
+     * Exponential fills its ids with a trigger and a sequence, not with an identity column.
+     */
+    public function testIdsOfATriggerCountOnAfterFixedIds(): void
+    {
+        $connection = $this->getConnection();
+        $native = $connection->getNativeConnection();
+        self::assertIsResource($native);
+        foreach (['TABLE ds_counter', 'SEQUENCE se_ds_counter'] as $object) {
+            // there after a test that failed only
+            @oci_execute($this->parse($native, 'DROP ' . $object));
+        }
+        foreach ([
+            'CREATE TABLE ds_counter (id NUMBER(10) NOT NULL PRIMARY KEY, name VARCHAR2(100))',
+            'CREATE SEQUENCE se_ds_counter',
+            'CREATE TRIGGER ds_counter_id_tr BEFORE INSERT ON ds_counter FOR EACH ROW WHEN (new.id IS NULL)'
+                . ' BEGIN SELECT se_ds_counter.nextval INTO :new.id FROM dual; END;',
+        ] as $sql) {
+            // the driver would take :new for a value
+            self::assertTrue(oci_execute($this->parse($native, $sql)));
+        }
+
+        $connection->insert('ds_counter', ['name' => 'first']);
+        self::assertSame(1, $connection->lastInsertId());
+        $this->assertIdsCountOnAfter([20, 60, 45], $connection, 'ds_counter');
+
+        $connection->executeStatement('DROP TABLE ds_counter');
+        $connection->executeStatement('DROP SEQUENCE se_ds_counter');
+    }
+
+    /**
+     * An import after another one: each time the counter is set, the next id follows the largest one of the table.
+     *
+     * @param list<int> $fixedIds
+     */
+    private function assertIdsCountOnAfter(
+        array $fixedIds,
+        Connection $connection,
+        string $table
+    ): void {
+        $lastId = 1;
+        foreach ($fixedIds as $id) {
+            $connection->insert($table, ['id' => $id, 'name' => 'fixed ' . $id]);
+            DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform())->resetIdCounters($connection);
+            $connection->insert($table, ['name' => 'after ' . $id]);
+
+            $lastId = max($lastId, $id) + 1;
+            self::assertSame($lastId, $connection->lastInsertId());
+        }
+    }
+
+    /**
+     * @param resource $native
+     *
+     * @return resource
+     */
+    private function parse(
+        $native,
+        string $sql
+    ) {
+        $statement = oci_parse($native, $sql);
+        self::assertIsResource($statement);
+
+        return $statement;
+    }
+
+    public function testTextIsFoundWithAFunctionBehindLike(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'Sports Car', 'action' => 'x']);
+        $connection->insert('ds_parent', ['name' => 'Truck', 'action' => '']);
+        $find = static fn (string $column, string $pattern): array => $connection->fetchFirstColumn(
+            sprintf('SELECT name FROM ds_parent WHERE LOWER(%s) LIKE LOWER(:pattern) ORDER BY id', $column),
+            ['pattern' => $pattern]
+        );
+
+        self::assertSame(['Sports Car'], $find('name', '%CAR%'));
+        self::assertSame(['Sports Car', 'Truck'], $find('action', '%'));
+        self::assertSame(['Truck'], $find('action', ''));
+    }
+
     public function testRollback(): void
     {
         $connection = $this->getConnection();

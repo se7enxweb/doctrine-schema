@@ -18,10 +18,12 @@ final readonly class OracleSqlFragment implements OracleSqlPart
     /**
      * @param list<string|OracleSqlPart> $parts
      * @param string|null $text the value, when the fragment is nothing but a text in quotes
+     * @param OracleSqlPart|null $changedCaseOf the value, when the fragment is nothing but LOWER() or UPPER() of it
      */
     public function __construct(
         private array $parts,
         private ?string $text = null,
+        private ?OracleSqlPart $changedCaseOf = null,
     ) {}
 
     public function render(
@@ -38,6 +40,7 @@ final readonly class OracleSqlFragment implements OracleSqlPart
 
     public function getText(array $texts): ?string
     {
-        return $this->text;
+        // whether it is empty, or has wildcards only, does not depend on the case
+        return $this->text ?? $this->changedCaseOf?->getText($texts);
     }
 }
