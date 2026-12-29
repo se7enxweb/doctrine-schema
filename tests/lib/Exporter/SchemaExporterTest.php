@@ -13,6 +13,8 @@ use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\OraclePlatform;
+use Doctrine\DBAL\Types\StringType;
+use Doctrine\DBAL\Types\TextType;
 use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformResolver;
 use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
 use Ibexa\DoctrineSchema\Database\DbPlatform\SqliteDbPlatform;
@@ -180,6 +182,39 @@ class SchemaExporterTest extends TestCase
             $statements,
             $importer->importFromSource($this->exporter->export($tables))->toSql($platform)
         );
+    }
+
+    /**
+     * @return iterable<string, array{AbstractPlatform, string, string}>
+     */
+    public static function providerForTestTextOfTheLengthOfAnIndexedOne(): iterable
+    {
+        yield 'oracle' => [new OracleDbPlatform(), 'VARCHAR2(3000 BYTE)', 'VARCHAR2(2999 BYTE)'];
+        yield 'sqlserver' => [new SqlServerDbPlatform(), 'NVARCHAR(840)', 'NVARCHAR(839)'];
+    }
+
+    /**
+     * A known limit: such a column cannot be told from a long text that is part of an index.
+     */
+    #[DataProvider('providerForTestTextOfTheLengthOfAnIndexedOne')]
+    public function testTextOfTheLengthOfAnIndexedOne(
+        AbstractPlatform $databasePlatform,
+        string $sameType,
+        string $otherType
+    ): void {
+        try {
+            $connection = $this->getDatabaseConnection($databasePlatform);
+        } catch (TestDatabaseConfigurationException $e) {
+            self::markTestSkipped($e->getMessage());
+        }
+
+        $connection->executeStatement(
+            sprintf('CREATE TABLE my_table (same_length %s, other_length %s)', $sameType, $otherType)
+        );
+        $table = $connection->createSchemaManager()->introspectSchema()->getTable('my_table');
+
+        self::assertInstanceOf(TextType::class, $table->getColumn('same_length')->getType());
+        self::assertInstanceOf(StringType::class, $table->getColumn('other_length')->getType());
     }
 
     /**
