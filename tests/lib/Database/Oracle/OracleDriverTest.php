@@ -323,7 +323,7 @@ final class OracleDriverTest extends TestCase
     }
 
     /**
-     * An import after another one: each time the counter is set, the next id follows the largest one of the table.
+     * An import after another one, and a deleted row at the end: no id is given out twice.
      *
      * @param list<int> $fixedIds
      */
@@ -332,15 +332,22 @@ final class OracleDriverTest extends TestCase
         Connection $connection,
         string $table
     ): void {
-        $lastId = 1;
+        $capabilities = DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform());
+        $usedIds = [1];
         foreach ($fixedIds as $id) {
             $connection->insert($table, ['id' => $id, 'name' => 'fixed ' . $id]);
-            DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform())->resetIdCounters($connection);
+            $usedIds[] = $id;
+            $capabilities->resetIdCounters($connection);
             $connection->insert($table, ['name' => 'after ' . $id]);
 
-            $lastId = max($lastId, $id) + 1;
-            self::assertSame($lastId, $connection->lastInsertId());
+            self::assertGreaterThan(max($usedIds), $connection->lastInsertId());
+            $usedIds[] = $connection->lastInsertId();
         }
+
+        $connection->delete($table, ['id' => max($usedIds)]);
+        $capabilities->resetIdCounters($connection);
+        $connection->insert($table, ['name' => 'after the deleted one']);
+        self::assertGreaterThan(max($usedIds), $connection->lastInsertId());
     }
 
     /**
