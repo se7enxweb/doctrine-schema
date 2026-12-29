@@ -11,6 +11,8 @@ namespace Ibexa\DoctrineSchema\Database\Oracle;
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\Comparator;
 use Doctrine\DBAL\Schema\ComparatorConfig;
+use Doctrine\DBAL\Schema\ForeignKeyConstraint;
+use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\OracleSchemaManager as DoctrineOracleSchemaManager;
 use Doctrine\DBAL\Schema\Sequence;
 use Doctrine\DBAL\Schema\Table;
@@ -91,6 +93,44 @@ final class OracleSchemaManager extends DoctrineOracleSchemaManager
         }
 
         return $column;
+    }
+
+    protected function _getPortableTableIndexesList(
+        array $rows,
+        string $tableName
+    ): array {
+        return array_map(
+            static fn (Index $index): Index => new Index(
+                $index->getName(),
+                self::removeQuotes($index->getColumns()),
+                $index->isUnique(),
+                $index->isPrimary(),
+                $index->getFlags(),
+                $index->getOptions()
+            ),
+            parent::_getPortableTableIndexesList($rows, $tableName)
+        );
+    }
+
+    protected function _getPortableTableForeignKeyDefinition(array $tableForeignKey): ForeignKeyConstraint
+    {
+        $tableForeignKey['local'] = self::removeQuotes($tableForeignKey['local']);
+        $tableForeignKey['foreign'] = self::removeQuotes($tableForeignKey['foreign']);
+
+        return parent::_getPortableTableForeignKeyDefinition($tableForeignKey);
+    }
+
+    /**
+     * Tables and columns return their names without the quotes, indexes and foreign keys those of their columns with
+     * them. The columns of a primary key would not be found among the columns of its table.
+     *
+     * @param non-empty-array<string> $names
+     *
+     * @return non-empty-list<string>
+     */
+    private static function removeQuotes(array $names): array
+    {
+        return array_values(array_map(static fn (string $name): string => trim($name, '"'), $names));
     }
 
     /**
