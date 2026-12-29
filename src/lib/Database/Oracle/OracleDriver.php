@@ -14,6 +14,7 @@ use Doctrine\DBAL\Platforms\OraclePlatform;
 use Doctrine\DBAL\ServerVersionProvider;
 use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
 use SensitiveParameter;
+use WeakReference;
 
 /**
  * Connects with the PHP extension oci8. The path of a database URL is the service name:
@@ -36,6 +37,9 @@ final class OracleDriver extends AbstractOracleDriver
         'NLS_COMP' => 'BINARY',
     ];
 
+    /** @var array<string, WeakReference<OracleConnection>> who uses a persistent session */
+    private static array $persistentConnections = [];
+
     public function connect(
         #[SensitiveParameter]
         array $params,
@@ -51,10 +55,20 @@ final class OracleDriver extends AbstractOracleDriver
             $this->getEasyConnectString($params),
             (string)($params['charset'] ?? 'AL32UTF8'),
         ];
-        // a connection of its own unless a persistent one is wanted: two connections must not share a transaction
-        $connection = empty($params['persistent']) ? @oci_new_connect(...$arguments) : @oci_pconnect(...$arguments);
+        $isPersistent = !empty($params['persistent']);
+        $key = hash('sha256', serialize($arguments));
+        // oci8 gives the same session for the same arguments, and two connections must not share a transaction
+        $isSessionFree = (self::$persistentConnections[$key] ?? null)?->get() === null;
+        $connection = $isPersistent && $isSessionFree
+            ? @oci_pconnect(...$arguments)
+            : @oci_new_connect(...$arguments);
         if ($connection === false) {
             throw OracleException::fromResource(null);
+        }
+
+        // whoever used the session before may have left a transaction open
+        if ($isPersistent && $isSessionFree && !@oci_rollback($connection)) {
+            throw OracleException::fromResource($connection);
         }
 
         $settings = '';
@@ -64,6 +78,9 @@ final class OracleDriver extends AbstractOracleDriver
 
         $oracleConnection = new OracleConnection($connection, new OracleSqlTranslator());
         $oracleConnection->exec('ALTER SESSION SET' . $settings);
+        if ($isPersistent && $isSessionFree) {
+            self::$persistentConnections[$key] = WeakReference::create($oracleConnection);
+        }
 
         return $oracleConnection;
     }
