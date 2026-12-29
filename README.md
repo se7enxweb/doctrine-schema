@@ -166,6 +166,29 @@ The setting is not kept in the file. Exponential on the same database goes on as
 deletes such rows. Switch the check off while a migration changes tables: Doctrine rebuilds a changed table, and SQLite
 then deletes the rows that refer to it.
 
+## Oracle
+
+The driver for Oracle Database is **in preparation**: its own tests run on Oracle 18c XE and Oracle 23ai Free, the
+Platform as a whole is not released for it yet. It is made for Oracle 19c and newer and uses the PHP extension `oci8`.
+
+The address names the service, not the SID:
+
+```
+DATABASE_URL=oci8://user:password@host:1521/SERVICE
+```
+
+### Not tested on Oracle yet
+
+- The complete test suites of the Platform's core.
+- The export of a database's tables to a schema file. Its tests run on SQLite and MySQL only.
+- Oracle 19c and 21c themselves. The tests run on the version before and on a newer one.
+- Autonomous Database, Real Application Clusters and Data Guard.
+
+### Texts longer than 4,000 bytes
+
+Such a text is saved and read like any other. Oracle cannot compare it in `DISTINCT`, `GROUP BY` and `UNION`, it answers
+such a statement with an error.
+
 ## SQL Server
 
 The driver for Microsoft SQL Server is **in preparation**: its own tests run on SQL Server 2022, the Platform as a whole
@@ -174,8 +197,6 @@ is not released for it yet. It uses the PHP extension `sqlsrv` and Microsoft's O
 ### Not tested on SQL Server yet
 
 - The complete test suites of the Platform's core.
-- The helpers for [lost connections, deadlocks and slow statements](#lost-connections-deadlocks-and-slow-statements).
-  Their tests with a real server run on MySQL and PostgreSQL only.
 - The export of a database's tables to a schema file. Its tests run on SQLite and MySQL only.
 - Any version of SQL Server other than 2022.
 - Azure SQL Database and Azure SQL Managed Instance.

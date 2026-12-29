@@ -11,13 +11,14 @@ namespace Ibexa\Tests\DoctrineSchema\Database\Resilience;
 use Closure;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DeadlockException;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Logging\Middleware as LoggingMiddleware;
-use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
-use Doctrine\DBAL\Tools\DsnParser;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceOptions;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection;
@@ -34,7 +35,8 @@ use Stringable;
 /**
  * The errors come from the database itself, not from a test double.
  *
- * The server is the one of MYSQL_DATABASE_URL or POSTGRES_DATABASE_URL.
+ * The server is the one of MYSQL_DATABASE_URL, POSTGRES_DATABASE_URL, ORACLE_DATABASE_URL or SQLSERVER_DATABASE_URL.
+ * Oracle needs ORACLE_ADMIN_URL too, for a user who may end sessions.
  */
 #[CoversClass(ResilientConnection::class)]
 #[CoversClass(ResilienceMiddleware::class)]
@@ -46,12 +48,14 @@ final class RealDatabaseTest extends TestCase
     /** @var list<string> */
     private array $messages = [];
 
+    private ?TestServer $server = null;
+
     public function testReadGoesOnAfterTheServerCutTheConnection(): void
     {
         $connection = $this->connectToServer($this->switchedOn());
-        $before = $this->cut($connection);
+        $before = $this->getServer()->cut($connection);
 
-        self::assertNotSame($before, $this->getConnectionId($connection));
+        self::assertNotSame($before, $this->getServer()->getSessionId($connection));
         self::assertCount(1, $this->messages);
     }
 
@@ -61,7 +65,7 @@ final class RealDatabaseTest extends TestCase
         $this->createTable($connection);
         $statement = $connection->prepare('SELECT total FROM resilience WHERE id = ?');
         $statement->bindValue(1, 7);
-        $this->cut($connection);
+        $this->getServer()->cut($connection);
 
         self::assertSame(0, (int)$statement->executeQuery()->fetchOne());
         self::assertCount(1, $this->messages);
@@ -71,7 +75,7 @@ final class RealDatabaseTest extends TestCase
     {
         $connection = $this->connectToServer($this->switchedOn());
         $this->createTable($connection);
-        $this->cut($connection);
+        $this->getServer()->cut($connection);
 
         try {
             $connection->executeStatement('UPDATE resilience SET total = total + 1 WHERE id = 1');
@@ -90,7 +94,7 @@ final class RealDatabaseTest extends TestCase
             $this->createTable($connection);
             $connection->beginTransaction();
             $connection->executeStatement('UPDATE resilience SET total = total + 1 WHERE id = 1');
-            $this->cut($connection);
+            $this->getServer()->cut($connection);
 
             try {
                 $connection->executeQuery($sql);
@@ -106,10 +110,10 @@ final class RealDatabaseTest extends TestCase
     public function testLostConnectionIsReportedAsBeforeWhenSwitchedOff(): void
     {
         $connection = $this->connectToServer(new ResilienceOptions());
-        $this->cut($connection);
+        $this->getServer()->cut($connection);
 
         $this->expectException(DriverException::class);
-        $this->getConnectionId($connection);
+        $this->getServer()->getSessionId($connection);
     }
 
     public function testStatementOfADeadlockGoesThroughExactlyOnce(): void
@@ -126,24 +130,23 @@ final class RealDatabaseTest extends TestCase
 
     public function testSeveralStatementsAreNotSentAgainAfterADeadlockInTheSecond(): void
     {
+        $kind = $this->getServer()->kind;
         $connection = $this->connectToServer($this->switchedOn());
         $this->createTable($connection);
         $connection->executeStatement('INSERT INTO resilience (id, total) VALUES (0, 0)');
 
         try {
-            $this->runIntoDeadlock(
-                $connection,
-                'UPDATE resilience SET total = total + 1 WHERE id = 0;'
-                . ' UPDATE resilience SET total = total + 1 WHERE id IN (1, 2)'
-            );
+            $sql = 'UPDATE resilience SET total = total + 1 WHERE id = 0;'
+                . ' UPDATE resilience SET total = total + 1 WHERE id IN (1, 2)';
+            $this->runIntoDeadlock($connection, $kind === TestServer::ORACLE ? 'BEGIN ' . $sql . '; END;' : $sql);
             self::fail('The deadlock has to reach the caller.');
         } catch (DeadlockException) {
             self::assertSame([], $this->messages);
         }
 
-        // MySQL has saved the first statement on its own, PostgreSQL takes back both
+        // MySQL and SQL Server have saved the first statement on its own, PostgreSQL and Oracle take back both
         self::assertSame(
-            [$this->isPostgreSql($connection) ? 0 : 1, 10, 10],
+            [in_array($kind, [TestServer::MYSQL, TestServer::SQL_SERVER], true) ? 1 : 0, 10, 10],
             [$this->getTotal(0), $this->getTotal(1), $this->getTotal(2)]
         );
     }
@@ -155,9 +158,15 @@ final class RealDatabaseTest extends TestCase
             static fn (Connection $connection, string $sql): mixed => $connection->executeQuery($sql),
             static fn (Connection $connection, string $sql): mixed => $connection->prepare($sql)->executeStatement(),
         ];
-        $openings = ['/* opened by hand */ BEGIN', 'START TRANSACTION'];
-        if (!$this->isPostgreSql($this->connectToServer(new ResilienceOptions()))) {
-            $openings[] = 'SET autocommit = 0';
+        $openings = match ($this->getServer()->kind) {
+            TestServer::MYSQL => ['/* opened by hand */ BEGIN', 'START TRANSACTION', 'SET autocommit = 0'],
+            TestServer::SQL_SERVER => ['/* opened by hand */ BEGIN TRANSACTION', 'BEGIN TRAN', 'SET IMPLICIT_TRANSACTIONS ON'],
+            // no statement opens one that outlives it
+            TestServer::ORACLE => [],
+            default => ['/* opened by hand */ BEGIN', 'START TRANSACTION'],
+        };
+        if ($openings === []) {
+            $this->assertStatementsAreSavedOneByOne('SET TRANSACTION READ WRITE');
         }
 
         foreach ($openings as $sql) {
@@ -167,7 +176,7 @@ final class RealDatabaseTest extends TestCase
                 $this->createTable($connection);
                 $send($connection, $sql);
                 $connection->executeStatement('UPDATE resilience SET total = total + 1 WHERE id = 1');
-                $this->cut($connection);
+                $this->getServer()->cut($connection);
 
                 try {
                     $connection->fetchOne('SELECT total FROM resilience WHERE id = 1');
@@ -179,6 +188,26 @@ final class RealDatabaseTest extends TestCase
                 self::assertSame(0, $this->getTotal(1));
             }
         }
+    }
+
+    /**
+     * What the caller hears of an error, it can also see: nobody waits for a statement that is over.
+     */
+    public function testFailedStatementHoldsNoLocks(): void
+    {
+        $connection = $this->connectToServer(new ResilienceOptions());
+        $this->createTable($connection);
+
+        try {
+            // changes the rows 2 to 100, and stops at the second one that gets the id 500
+            $connection->executeStatement('UPDATE resilience SET total = 1, id = CASE WHEN id > 1 THEN 500 ELSE id END');
+            self::fail('The id is there twice.');
+        } catch (UniqueConstraintViolationException) {
+            $process = $this->startScript('writer.php');
+            self::assertSame(0, $this->waitFor($process), 'Another connection still waits for the rows.');
+        }
+
+        self::assertSame([7, 7], [$this->getTotal(1), $this->getTotal(2)]);
     }
 
     public function testDeadlockIsReportedAsBeforeWhenSwitchedOff(): void
@@ -198,15 +227,20 @@ final class RealDatabaseTest extends TestCase
 
     public function testSwitchedOffTheServerGetsTheSameStatements(): void
     {
-        $this->assertSameStatements($this->getServerParameters());
+        $this->assertSameStatements(
+            fn (array $middlewares): Connection => $this->getServer()->connect($middlewares)
+        );
     }
 
     public function testSwitchedOffSqliteGetsTheSameStatements(): void
     {
-        $this->assertSameStatements([
-            'driver' => 'pdo_sqlite',
-            'path' => $this->createTemporaryDirectory() . '/data.db',
-        ]);
+        $path = $this->createTemporaryDirectory() . '/data.db';
+        $this->assertSameStatements(static function (array $middlewares) use ($path): Connection {
+            $configuration = new Configuration();
+            $configuration->setMiddlewares($middlewares);
+
+            return DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $path], $configuration);
+        });
     }
 
     public function testBusySqliteIsReportedAtOnce(): void
@@ -232,13 +266,26 @@ final class RealDatabaseTest extends TestCase
         self::assertSame(1, (int)$connection->fetchOne('SELECT COUNT(*) FROM saved'));
     }
 
-    /**
-     * @param array<string, mixed> $parameters
-     */
-    private function assertSameStatements(array $parameters): void
+    private function assertStatementsAreSavedOneByOne(string $opening): void
     {
-        $without = $this->recordStatements($parameters, false);
-        $with = $this->recordStatements($parameters, true);
+        $connection = $this->connectToServer($this->switchedOn());
+        $this->createTable($connection);
+        $connection->executeStatement($opening);
+        $connection->executeStatement('UPDATE resilience SET total = total + 1 WHERE id = 1');
+        $this->getServer()->cut($connection);
+
+        self::assertSame(1, $this->getTotal(1));
+        self::assertSame(1, (int)$connection->fetchOne('SELECT total FROM resilience WHERE id = 1'));
+        self::assertCount(1, $this->messages);
+    }
+
+    /**
+     * @param Closure(list<Middleware>): Connection $connect
+     */
+    private function assertSameStatements(Closure $connect): void
+    {
+        $without = $this->recordStatements($connect, false);
+        $with = $this->recordStatements($connect, true);
 
         self::assertGreaterThan(8, count($without));
         self::assertSame($without, $with);
@@ -248,23 +295,21 @@ final class RealDatabaseTest extends TestCase
      * What reaches the driver, with or without the middleware above it. The idle check would come before every
      * statement if it were on.
      *
-     * @param array<string, mixed> $parameters
+     * @param Closure(list<Middleware>): Connection $connect
      *
      * @return list<string>
      */
     private function recordStatements(
-        array $parameters,
+        Closure $connect,
         bool $isMiddlewareUsed
     ): array {
         $this->messages = [];
         $recorder = new LoggingMiddleware($this->createLogger(
             static fn (string $message, array $context): string => $message . ' ' . ($context['sql'] ?? '')
         ));
-        $configuration = new Configuration();
-        $configuration->setMiddlewares(
+        $connection = $connect(
             $isMiddlewareUsed ? [$recorder, $this->createMiddleware(new ResilienceOptions(idleCheckAfter: 0.0))] : [$recorder]
         );
-        $connection = DriverManager::getConnection($parameters, $configuration);
 
         $this->createTable($connection);
         $connection->fetchAllAssociative('SELECT id, total FROM resilience WHERE id < ?', [3]);
@@ -287,7 +332,11 @@ final class RealDatabaseTest extends TestCase
 
     private function createTable(Connection $connection): void
     {
-        $connection->executeStatement('DROP TABLE IF EXISTS resilience');
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            $connection->executeStatement('DROP TABLE IF EXISTS resilience');
+        } else {
+            $this->getServer()->dropTable($connection, 'resilience');
+        }
         $connection->executeStatement('CREATE TABLE resilience (id INTEGER NOT NULL PRIMARY KEY, total INTEGER NOT NULL)');
         $connection->executeStatement(
             'INSERT INTO resilience (id, total) VALUES '
@@ -300,7 +349,7 @@ final class RealDatabaseTest extends TestCase
      */
     private function getTotal(int $id): int
     {
-        return (int)DriverManager::getConnection($this->getServerParameters())
+        return (int)$this->getServer()->connect()
             ->fetchOne('SELECT total FROM resilience WHERE id = ?', [$id]);
     }
 
@@ -308,82 +357,67 @@ final class RealDatabaseTest extends TestCase
         Connection $connection,
         string $sql = 'UPDATE resilience SET total = total + 1 WHERE id IN (1, 2)'
     ): void {
-        $errors = $this->createTemporaryDirectory() . '/errors';
-        $process = proc_open(
-            [PHP_BINARY, __DIR__ . '/_scripts/rival.php'],
-            [1 => ['pipe', 'w'], 2 => ['file', $errors, 'w']],
-            $pipes,
-            null,
-            ['TEST_DATABASE_URL' => $this->getServerUrl()] + getenv()
-        );
-        self::assertIsResource($process);
-
+        $process = $this->startScript('rival.php');
+        $exitCode = -1;
         try {
-            self::assertSame("ready\n", fgets($pipes[1]), (string)file_get_contents($errors));
+            self::assertSame("ready\n", fgets($process['output']), (string)file_get_contents($process['errors']));
             // takes row 1, then waits for row 2
             $connection->executeStatement($sql);
         } finally {
-            fclose($pipes[1]);
-            $exitCode = proc_close($process);
+            $exitCode = $this->waitFor($process);
         }
 
-        self::assertSame(0, $exitCode, (string)file_get_contents($errors));
+        self::assertSame(0, $exitCode, (string)file_get_contents($process['errors']));
     }
 
-    private function cut(Connection $connection): int
+    /**
+     * @return array{process: resource, output: resource, errors: string}
+     */
+    private function startScript(string $name): array
     {
-        $id = $this->getConnectionId($connection);
-        $other = DriverManager::getConnection($this->getServerParameters());
-        if ($this->isPostgreSql($connection)) {
-            $other->fetchOne('SELECT pg_terminate_backend(' . $id . ')');
-        } else {
-            $other->executeStatement('KILL ' . $id);
+        $this->getServer();
+        $errors = $this->createTemporaryDirectory() . '/errors';
+        $process = proc_open([PHP_BINARY, __DIR__ . '/_scripts/' . $name], [1 => ['pipe', 'w'], 2 => ['file', $errors, 'w']], $pipes);
+        self::assertIsResource($process);
+
+        return ['process' => $process, 'output' => $pipes[1], 'errors' => $errors];
+    }
+
+    /**
+     * @param array{process: resource, output: resource, errors: string} $process
+     */
+    private function waitFor(array $process): int
+    {
+        $end = microtime(true) + 30;
+        while (($status = proc_get_status($process['process']))['running'] && microtime(true) < $end) {
+            usleep(20_000);
         }
-        // the server ends the connection a moment after it has answered
-        usleep(300_000);
+        if ($status['running']) {
+            // it waits for a lock nobody gives back
+            proc_terminate($process['process'], 9);
+            file_put_contents($process['errors'], 'It was still waiting after 30 seconds.', FILE_APPEND);
+        }
+        fclose($process['output']);
+        proc_close($process['process']);
 
-        return $id;
-    }
-
-    private function getConnectionId(Connection $connection): int
-    {
-        return (int)$connection->fetchOne(
-            $this->isPostgreSql($connection) ? 'SELECT pg_backend_pid()' : 'SELECT CONNECTION_ID()'
-        );
-    }
-
-    private function isPostgreSql(Connection $connection): bool
-    {
-        return $connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
+        return $status['running'] ? -1 : $status['exitcode'];
     }
 
     private function connectToServer(ResilienceOptions $options): Connection
     {
-        $configuration = new Configuration();
-        $configuration->setMiddlewares([$this->createMiddleware($options)]);
+        $server = $this->getServer();
 
-        return DriverManager::getConnection($this->getServerParameters(), $configuration);
+        return $server->connect(
+            [$this->createMiddleware($options)],
+            // Microsoft's driver opens a lost connection again by itself; what it does is in SqlServerLostConnectionTest
+            $server->kind === TestServer::SQL_SERVER ? ['ConnectRetryCount' => 0] : []
+        );
     }
 
-    private function getServerUrl(): string
+    private function getServer(): TestServer
     {
-        foreach (['MYSQL_DATABASE_URL', 'POSTGRES_DATABASE_URL'] as $name) {
-            $url = getenv($name);
-            if ($url !== false && $url !== '') {
-                return $url;
-            }
-        }
-
-        self::markTestSkipped('Neither MYSQL_DATABASE_URL nor POSTGRES_DATABASE_URL is set.');
-    }
-
-    /**
-     * @phpstan-return array{driver?: 'pdo_mysql'|'pdo_pgsql'}
-     */
-    private function getServerParameters(): array
-    {
-        /** @phpstan-ignore return.type */
-        return (new DsnParser(['mysql' => 'pdo_mysql', 'postgresql' => 'pdo_pgsql']))->parse($this->getServerUrl());
+        return $this->server ??= TestServer::find()
+            ?? self::markTestSkipped('No address of a MySQL, PostgreSQL, Oracle or SQL Server is set.');
     }
 
     private function switchedOn(): ResilienceOptions
