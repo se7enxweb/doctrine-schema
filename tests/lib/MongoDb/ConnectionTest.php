@@ -14,8 +14,10 @@ use Ibexa\DoctrineSchema\MongoDb\Exception\DuplicateKeyException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\MongoDbException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionConflictException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionsNotSupportedException;
+use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionTooLongException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Throwable;
 
 #[CoversClass(Connection::class)]
 final class ConnectionTest extends BaseMongoDbTestCase
@@ -53,6 +55,14 @@ final class ConnectionTest extends BaseMongoDbTestCase
         );
         self::assertNull($this->connection->findOne('ezsection', ['id' => 99]));
         self::assertSame([], $this->connection->find('not_there'));
+    }
+
+    public function testServerVersion(): void
+    {
+        $version = $this->connection->getServerVersion();
+
+        self::assertMatchesRegularExpression('/^\d+\.\d+/', $version);
+        self::assertTrue(version_compare($version, Connection::LOWEST_SERVER_VERSION, '>='));
     }
 
     public function testMoreRowsThanOneAnswerOfTheServerHolds(): void
@@ -185,6 +195,37 @@ final class ConnectionTest extends BaseMongoDbTestCase
         self::assertSame(4, $this->connection->count('ezsection'), 'The connection works on after a failure');
     }
 
+    public function testATransactionThatTakesTooLong(): void
+    {
+        $url = substr($this->url, 0, (int)strrpos($this->url, '/')) . '/admin';
+        $admin = new Connection(ConnectionSettings::fromUrl($url));
+        $parameter = 'transactionLifetimeLimitSeconds';
+        $limit = $admin->runOutsideTransaction(['getParameter' => 1, $parameter => 1])[0][$parameter];
+        $admin->runOutsideTransaction(['setParameter' => 1, $parameter => 1]);
+
+        $message = null;
+        try {
+            $this->connection->beginTransaction();
+            $this->connection->insert('ezsection', ['id' => 4]);
+            for ($second = 0; $second < 20; ++$second) {
+                sleep(1);
+                $this->connection->count('ezsection');
+            }
+        } catch (TransactionTooLongException $e) {
+            $message = $e->getMessage();
+        } finally {
+            $admin->runOutsideTransaction(['setParameter' => 1, $parameter => $limit]);
+        }
+
+        self::assertMatchesRegularExpression(
+            '/after \d+ seconds, nothing was saved.*transactionLifetimeLimitSeconds allows 1 seconds/',
+            (string)$message
+        );
+        $this->assertCommitIsRefused();
+        $this->connection->rollBack();
+        self::assertSame(3, $this->connection->count('ezsection'));
+    }
+
     public function testTwoTransactionsOnTheSameDocument(): void
     {
         $other = $this->connect();
@@ -237,6 +278,130 @@ final class ConnectionTest extends BaseMongoDbTestCase
         $this->expectException(TransactionsNotSupportedException::class);
         $this->expectExceptionMessage('replica set');
         $single->beginTransaction();
+    }
+
+    public function testAnUpdateWaitsForAnotherTransaction(): void
+    {
+        if (!function_exists('pcntl_fork') || !function_exists('pcntl_exec')) {
+            self::markTestSkipped('Needs the PHP extension pcntl');
+        }
+        $processId = pcntl_fork();
+        if ($processId === 0) {
+            try {
+                $this->connection->beginTransaction();
+                $this->connection->update('ezsection', ['id' => 1], ['$set' => ['name' => 'Child']]);
+                $this->connect()->insert('ezsection', ['id' => 99]);
+                sleep(1);
+                $this->connection->commit();
+                $command = 'exit 0';
+            } catch (Throwable $e) {
+                $command = 'exit 1';
+            }
+            pcntl_exec('/bin/sh', ['-c', $command]);
+        }
+
+        for ($i = 0; $i < 100 && $this->connection->count('ezsection', ['id' => 99]) === 0; ++$i) {
+            usleep(50000);
+        }
+        $this->connection->beginTransaction();
+        self::assertSame('Standard', $this->connection->findOne('ezsection', ['id' => 1])['name'] ?? null);
+        $number = $this->connection->getTransactionNumber();
+        self::assertSame(
+            1,
+            $this->connection->updateWhenFree('ezsection', ['id' => 1], ['$set' => ['identifier' => 'parent']])
+        );
+        self::assertSame(
+            ['id' => 1, 'name' => 'Child', 'identifier' => 'parent'],
+            $this->connection->findOne('ezsection', ['id' => 1])
+        );
+        self::assertGreaterThan(
+            $number,
+            $this->connection->getTransactionNumber(),
+            'What was kept from before the wait is old'
+        );
+        $this->connection->commit();
+        pcntl_waitpid($processId, $status);
+        self::assertSame(0, pcntl_wexitstatus($status));
+    }
+
+    public function testNothingIsRepeatedAfterAWrite(): void
+    {
+        $other = $this->connect();
+        $other->beginTransaction();
+        $other->update('ezsection', ['id' => 1], ['$set' => ['name' => 'Other']]);
+
+        $this->connection->beginTransaction();
+        $this->connection->insert('ezsection', ['id' => 4]);
+        try {
+            $this->connection->updateWhenFree('ezsection', ['id' => 1], ['$set' => ['name' => 'Second']]);
+            self::fail('The transaction would have lost its first write');
+        } catch (TransactionConflictException $e) {
+            $this->assertCommitIsRefused();
+        }
+        $this->connection->rollBack();
+        $other->commit();
+        self::assertSame(3, $this->connection->count('ezsection'));
+    }
+
+    public function testForkedProcessHasAConnectionOfItsOwn(): void
+    {
+        if (!function_exists('pcntl_fork') || !function_exists('pcntl_exec')) {
+            self::markTestSkipped('Needs the PHP extension pcntl');
+        }
+        $this->connection->delete('ezsection', []);
+        $this->connection->insertMany('ezsection', [['id' => 1], ['id' => 2]]);
+        $this->connection->beginTransaction();
+        $this->connection->insert('ezsection', ['id' => 3]);
+
+        $processId = pcntl_fork();
+        if ($processId === 0) {
+            try {
+                // The transaction belongs to the parent, so what it wrote is not seen here
+                $isRight = !$this->connection->isTransactionActive()
+                    && $this->connection->count('ezsection') === 2
+                    && $this->readsTheSameEveryTime(1);
+            } catch (Throwable $e) {
+                $isRight = false;
+            }
+            // Another program takes over, so nothing of this test run goes on in this process
+            pcntl_exec('/bin/sh', ['-c', $isRight ? 'exit 0' : 'exit 1']);
+        }
+
+        $isRight = $this->readsTheSameEveryTime(2);
+        pcntl_waitpid($processId, $status);
+        self::assertTrue($isRight, 'The parent gets the answers to its own questions');
+        self::assertSame(0, pcntl_wexitstatus($status), 'The new process gets the answers to its own questions');
+
+        $this->connection->commit();
+        self::assertSame(3, $this->connection->count('ezsection'));
+    }
+
+    /**
+     * The end of a PHP process closes connections and sessions. Those of the parent have to stay open.
+     */
+    public function testTheTransactionOutlivesAForkedProcessThatEndsNormally(): void
+    {
+        if (!function_exists('pcntl_fork')) {
+            self::markTestSkipped('Needs the PHP extension pcntl');
+        }
+        $command = [PHP_BINARY, __DIR__ . '/_fixtures/fork_in_transaction.php', $this->url];
+        exec(implode(' ', array_map('escapeshellarg', $command)) . ' 2>&1', $output, $exitCode);
+
+        self::assertSame(['child: 3 documents, wrote one', 'parent: committed'], $output);
+        self::assertSame(0, $exitCode);
+        self::assertSame(1, $this->connection->count('ezsection', ['id' => 4]), 'Written by the parent');
+        self::assertSame(1, $this->connection->count('ezsection', ['id' => 5]), 'Written by the child');
+    }
+
+    private function readsTheSameEveryTime(int $id): bool
+    {
+        for ($i = 0; $i < 300; ++$i) {
+            if ($this->connection->find('ezsection', ['id' => $id]) !== [['id' => $id]]) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function assertCommitIsRefused(): void
