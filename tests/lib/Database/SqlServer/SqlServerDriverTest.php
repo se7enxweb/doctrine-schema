@@ -42,7 +42,7 @@ final class SqlServerDriverTest extends TestCase
                     size: { type: bigint, nullable: false, options: { default: '0' } }
                     ratio: { type: float, nullable: false, options: { default: '0' } }
                     is_hidden: { type: boolean, nullable: false, options: { default: false } }
-                    action: { type: text, nullable: false, length: 0 }
+                    action: { type: text, nullable: false, length: 0, options: { default: '' } }
                     data: { type: text, nullable: true, length: 0 }
                     parent_id: { type: integer, nullable: true }
                 indexes:
