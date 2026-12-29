@@ -11,6 +11,7 @@ namespace Ibexa\DoctrineSchema\MongoDb;
 use Ibexa\DoctrineSchema\MongoDb\Exception\DuplicateKeyException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\MongoDbException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionConflictException;
+use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionTooLongException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionsNotSupportedException;
 use LogicException;
 use MongoDB\Driver\BulkWrite;
@@ -42,6 +43,8 @@ final class Connection
     private const TRANSACTION_TOO_LONG = 290;
     private const NAMESPACE_NOT_FOUND = 26;
     private const COMMIT_ATTEMPTS = 5;
+    /** Seconds; what transactionLifetimeLimitSeconds is when nobody changed it */
+    private const DEFAULT_TIME_LIMIT = 60;
     private const LOCK_ATTEMPTS = 50;
     private const LOCK_WAIT_MICROSECONDS = 100000;
 
@@ -61,6 +64,12 @@ final class Connection
 
     /** @var int */
     private $transactionLevel = 0;
+
+    /** @var int how many transactions this connection has started */
+    private $transactionNumber = 0;
+
+    /** @var float when the active transaction started */
+    private $transactionStart = 0.0;
 
     /** @var bool */
     private $rollbackOnly = false;
@@ -347,11 +356,41 @@ final class Connection
         return $this->transactionsSupported;
     }
 
+    /**
+     * How many seconds the server lets a transaction take, from its setting transactionLifetimeLimitSeconds.
+     *
+     * @return int|null null when the user of this connection may not read the setting, as on many hosted servers
+     */
+    public function getTransactionTimeLimit(): ?int
+    {
+        try {
+            $rows = $this->toRows($this->getManager()->executeCommand(
+                'admin',
+                new Command(['getParameter' => 1, 'transactionLifetimeLimitSeconds' => 1])
+            ));
+        } catch (DriverException $e) {
+            return null;
+        }
+        $limit = $rows[0]['transactionLifetimeLimitSeconds'] ?? null;
+
+        return is_numeric($limit) ? (int)$limit : null;
+    }
+
     public function isTransactionActive(): bool
     {
         $this->leaveParentProcess();
 
         return $this->transactionLevel > 0;
+    }
+
+    /**
+     * Tells two transactions of this connection apart, for what is kept in memory until one ends.
+     *
+     * @return int|null null when none is active
+     */
+    public function getTransactionNumber(): ?int
+    {
+        return $this->isTransactionActive() ? $this->transactionNumber : null;
     }
 
     public function beginTransaction(): void
@@ -370,6 +409,7 @@ final class Connection
             }
 
             $this->session = $session;
+            ++$this->transactionNumber;
         }
 
         ++$this->transactionLevel;
@@ -384,6 +424,7 @@ final class Connection
                 'readPreference' => $this->getPrimary(),
             ]
         );
+        $this->transactionStart = microtime(true);
         $this->rollbackOnly = false;
         $this->hasWritten = false;
     }
@@ -571,9 +612,27 @@ final class Connection
             || $code === self::TRANSACTION_TOO_LONG
             || $this->hasLabel($e, 'TransientTransactionError')
         ) {
-            $reason = $code === self::NO_SUCH_TRANSACTION || $code === self::TRANSACTION_TOO_LONG
-                ? 'The database ended the transaction, nothing was saved. Either it took longer than the server ' .
-                    'allows (transactionLifetimeLimitSeconds), or another program changed the same content. '
+            $hasEnded = $code === self::NO_SUCH_TRANSACTION || $code === self::TRANSACTION_TOO_LONG;
+            if ($hasEnded && $this->transactionLevel > 0) {
+                $seconds = microtime(true) - $this->transactionStart;
+                $limit = $this->getTransactionTimeLimit();
+                if ($code === self::TRANSACTION_TOO_LONG || $seconds >= ($limit ?? self::DEFAULT_TIME_LIMIT)) {
+                    return new TransactionTooLongException(
+                        sprintf(
+                            'MongoDB ended the transaction after %d seconds, nothing was saved. The server setting '
+                            . 'transactionLifetimeLimitSeconds allows %s.',
+                            (int)$seconds,
+                            $limit === null
+                                ? sprintf('%d seconds unless it was changed', self::DEFAULT_TIME_LIMIT)
+                                : sprintf('%d seconds', $limit)
+                        ),
+                        $code,
+                        $e
+                    );
+                }
+            }
+            $reason = $hasEnded
+                ? 'The database ended the transaction, nothing was saved. Try again. '
                 : 'Another program changed the same content at the same time, nothing was saved. Try again. ';
 
             return new TransactionConflictException(

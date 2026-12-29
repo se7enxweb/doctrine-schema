@@ -13,6 +13,7 @@ use Ibexa\DoctrineSchema\MongoDb\ConnectionSettings;
 use Ibexa\DoctrineSchema\MongoDb\Exception\DuplicateKeyException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\MongoDbException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionConflictException;
+use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionTooLongException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionsNotSupportedException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -202,13 +203,16 @@ final class ConnectionTest extends BaseMongoDbTestCase
                 sleep(1);
                 $this->connection->count('ezsection');
             }
-        } catch (TransactionConflictException $e) {
+        } catch (TransactionTooLongException $e) {
             $message = $e->getMessage();
         } finally {
             $admin->runOutsideTransaction(['setParameter' => 1, $parameter => $limit]);
         }
 
-        self::assertStringContainsString('longer than the server allows', (string)$message);
+        self::assertMatchesRegularExpression(
+            '/after \d+ seconds, nothing was saved.*transactionLifetimeLimitSeconds allows 1 seconds/',
+            (string)$message
+        );
         $this->assertCommitIsRefused();
         $this->connection->rollBack();
         self::assertSame(3, $this->connection->count('ezsection'));
