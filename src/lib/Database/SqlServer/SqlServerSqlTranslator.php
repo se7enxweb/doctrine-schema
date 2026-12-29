@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\SqlServer;
 
+use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\SqlServerCapabilities;
 use Ibexa\DoctrineSchema\Database\Sql\SqlTokenizer;
 
 /**
@@ -16,6 +17,7 @@ use Ibexa\DoctrineSchema\Database\Sql\SqlTokenizer;
  * - Named parameters become positional ones, the extension knows no others.
  * - A text with characters outside of ASCII is marked as Unicode, and keeps a backslash at the end of a line.
  * - Reserved words are quoted where they are names; TRUE and FALSE are 1 and 0.
+ * - Columns that have another name in the tables of Exponential get that one, and keep their own in the result.
  *
  * @internal
  */
@@ -56,8 +58,12 @@ final class SqlServerSqlTranslator
     /** @var array<string, true> */
     private readonly array $reservedWords;
 
-    public function __construct()
-    {
+    /**
+     * @param array<string, array<string, string>> $renamedColumns name in the database per column and table
+     */
+    public function __construct(
+        private readonly array $renamedColumns = SqlServerCapabilities::EXPONENTIAL_COLUMN_NAMES
+    ) {
         $this->tokenizer = new SqlTokenizer(true);
         $this->reservedWords = array_fill_keys(self::RESERVED_WORDS, true);
     }
@@ -88,12 +94,18 @@ final class SqlServerSqlTranslator
 
         $isData = in_array($first, ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'WITH'], true);
         $isInsert = $first === 'INSERT';
+        $renamed = $this->getRenamedColumns($tokens);
+        $columnNames = [];
 
         /** @var list<array{string, string|SqlServerParameter}> $parts */
         $parts = [];
         $positionals = 0;
         $previous = '';
         foreach ($tokens as [$type, $text]) {
+            if ($renamed !== [] && ($type === 'word' || $type === 'quoted')) {
+                $text = $this->renameColumn($text, $renamed, strtoupper($previous) === 'AS', $columnNames);
+            }
+
             switch ($type) {
                 case 'named':
                     $parts[] = [$type, new SqlServerParameter(substr($text, 1))];
@@ -129,9 +141,57 @@ final class SqlServerSqlTranslator
             }
         }
 
+        // a "*" selects the column without its name in the statement
+        $columnNames += array_flip($renamed);
+
         $insert = $isInsert ? $this->readInsert($parts) : null;
 
-        return new SqlServerSql(array_column($parts, 1), $insert, $isInsert);
+        return new SqlServerSql(array_column($parts, 1), $insert, $isInsert, $columnNames);
+    }
+
+    /**
+     * Columns that have another name in the tables of Exponential this statement uses.
+     *
+     * @param list<array{string, string}> $tokens
+     *
+     * @return array<string, string>
+     */
+    private function getRenamedColumns(array $tokens): array
+    {
+        $renamed = [];
+        foreach ($tokens as [$type, $text]) {
+            if ($type === 'word' || $type === 'quoted') {
+                $renamed += $this->renamedColumns[strtolower(trim($text, '"`[]'))] ?? [];
+            }
+        }
+
+        return $renamed;
+    }
+
+    /**
+     * @param array<string, string> $renamed
+     * @param array<string, string> $columnNames
+     */
+    private function renameColumn(
+        string $text,
+        array $renamed,
+        bool $isAlias,
+        array &$columnNames
+    ): string {
+        $written = trim($text, '"`[]');
+        if (in_array($written, $renamed, true)) {
+            // an alias, or the name in the database itself: the result has it too
+            $columnNames[$written] = $written;
+        }
+
+        $name = $isAlias ? null : $renamed[strtolower($written)] ?? null;
+        if ($name === null) {
+            return $text;
+        }
+
+        $columnNames[$name] ??= $written;
+
+        return $name;
     }
 
     /**

@@ -64,11 +64,13 @@ final class SqlServerConnection implements Connection
 
     /**
      * @param list<mixed> $parameters
+     * @param array<string, string> $columnNames
      */
     public function execute(
         string $sql,
         array $parameters,
-        bool $isInsert
+        bool $isInsert,
+        array $columnNames = []
     ): SqlServerResult {
         if ($isInsert) {
             // the id of an earlier INSERT is never the id of this one
@@ -93,7 +95,7 @@ final class SqlServerConnection implements Connection
             }
 
             $names = array_map(
-                static fn (array $field): string => (string)$field['Name'],
+                static fn (array $field): string => $columnNames[$field['Name']] ?? (string)$field['Name'],
                 array_values(sqlsrv_field_metadata($statement) ?: [])
             );
             $rows = $names === [] ? [] : $this->readRows($statement);

@@ -18,11 +18,13 @@ final readonly class SqlServerSql
     /**
      * @param list<string|SqlServerParameter> $parts
      * @param SqlServerInsert|null $insert set for an INSERT that names its columns
+     * @param array<string, string> $columnNames name in the statement, per name in the database that differs from it
      */
     public function __construct(
         public array $parts,
         public ?SqlServerInsert $insert = null,
         public bool $isInsert = false,
+        public array $columnNames = [],
     ) {}
 
     /**

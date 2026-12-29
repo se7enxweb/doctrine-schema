@@ -338,6 +338,11 @@ final class OracleSqlTranslator
             $previous = $isReserved || $isName ? 'name' : $word;
         }
 
+        // a "*" selects the column without its name in the statement
+        foreach ($renamed as $column => $name) {
+            $columnNames[$name] ??= strtolower($column);
+        }
+
         if ($isData && !$hasTable && ($clauses[0] ?? '') === 'SELECT') {
             $result[] = ['space', ' '];
             $result[] = ['word', 'FROM'];

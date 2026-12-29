@@ -122,6 +122,10 @@ final class OracleSqlTranslatorTest extends TestCase
             'SELECT size FROM ezdbfile',
             'SELECT FILESIZE FROM ezdbfile',
         ];
+        yield 'column names of the file cluster of Exponential' => [
+            'UPDATE ezdfsfile SET size = :size WHERE name_hash = :hash',
+            'UPDATE ezdfsfile SET FILESIZE = :b_size WHERE name_hash = :b_hash',
+        ];
         yield 'the same column elsewhere' => [
             'SELECT contentobject_attribute_version FROM ibexa_url_content_link',
             'SELECT contentobject_attribute_version FROM ibexa_url_content_link',
@@ -265,6 +269,10 @@ final class OracleSqlTranslatorTest extends TestCase
     public function testRenamedColumnKeepsItsNameInTheResult(): void
     {
         $sql = (new OracleSqlTranslator())->translate('SELECT size FROM ezdbfile');
+
+        self::assertSame('size', $sql->columnNames['FILESIZE']);
+
+        $sql = (new OracleSqlTranslator())->translate('SELECT * FROM ezdfsfile');
 
         self::assertSame('size', $sql->columnNames['FILESIZE']);
     }
