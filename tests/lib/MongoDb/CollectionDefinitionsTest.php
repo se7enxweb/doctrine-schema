@@ -55,6 +55,14 @@ final class CollectionDefinitionsTest extends TestCase
         self::assertSame([['id'], false], $indexes['ezurlalias_ml_id']);
     }
 
+    public function testFieldsThatNeedAValue(): void
+    {
+        self::assertFalse($this->definitions->allowsNull('ezuser', 'login'));
+        self::assertTrue($this->definitions->allowsNull('ezuser_setting', 'max_login'));
+        // Has a default and can be null all the same
+        self::assertTrue($this->definitions->allowsNull('ezcontentobject_tree', 'sort_field'));
+    }
+
     public function testStoredValuesHaveTheTypeOfTheirField(): void
     {
         self::assertSame('2024', $this->definitions->toStored('ezcontentobject', 'name', 2024));

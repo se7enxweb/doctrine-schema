@@ -12,6 +12,7 @@ use Ibexa\DoctrineSchema\MongoDb\Exception\DuplicateKeyException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\MongoDbException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionConflictException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionsNotSupportedException;
+use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionTooLongException;
 use LogicException;
 use MongoDB\Driver\BulkWrite;
 use MongoDB\Driver\Command;
@@ -36,11 +37,19 @@ use MongoDB\Driver\WriteConcern;
  */
 final class Connection
 {
+    /** The oldest version of MongoDB the tests run on */
+    public const LOWEST_SERVER_VERSION = '5.0';
+
     private const DUPLICATE_KEY = 11000;
     private const WRITE_CONFLICT = 112;
     private const NO_SUCH_TRANSACTION = 251;
+    private const TRANSACTION_TOO_LONG = 290;
     private const NAMESPACE_NOT_FOUND = 26;
     private const COMMIT_ATTEMPTS = 5;
+    /** Seconds; what transactionLifetimeLimitSeconds is when nobody changed it */
+    private const DEFAULT_TIME_LIMIT = 60;
+    private const LOCK_ATTEMPTS = 50;
+    private const LOCK_WAIT_MICROSECONDS = 100000;
 
     private const TYPE_MAP = ['root' => 'array', 'document' => 'array', 'array' => 'array'];
 
@@ -50,14 +59,26 @@ final class Connection
     /** @var Manager|null */
     private $manager;
 
+    /** @var int|null the process that opened the connection */
+    private $processId;
+
     /** @var Session|null */
     private $session;
 
     /** @var int */
     private $transactionLevel = 0;
 
+    /** @var int how many transactions this connection has started */
+    private $transactionNumber = 0;
+
+    /** @var float when the active transaction started */
+    private $transactionStart = 0.0;
+
     /** @var bool */
     private $rollbackOnly = false;
+
+    /** @var bool whether the active transaction has written anything */
+    private $hasWritten = false;
 
     /** @var bool|null */
     private $transactionsSupported;
@@ -338,13 +359,52 @@ final class Connection
         return $this->transactionsSupported;
     }
 
+    public function getServerVersion(): string
+    {
+        return (string)($this->runOutsideTransaction(['buildInfo' => 1])[0]['version'] ?? '');
+    }
+
+    /**
+     * How many seconds the server lets a transaction take, from its setting transactionLifetimeLimitSeconds.
+     *
+     * @return int|null null when the user of this connection may not read the setting, as on many hosted servers
+     */
+    public function getTransactionTimeLimit(): ?int
+    {
+        try {
+            $rows = $this->toRows($this->getManager()->executeCommand(
+                'admin',
+                new Command(['getParameter' => 1, 'transactionLifetimeLimitSeconds' => 1])
+            ));
+        } catch (DriverException $e) {
+            return null;
+        }
+        $limit = $rows[0]['transactionLifetimeLimitSeconds'] ?? null;
+
+        return is_numeric($limit) ? (int)$limit : null;
+    }
+
     public function isTransactionActive(): bool
     {
+        $this->leaveParentProcess();
+
         return $this->transactionLevel > 0;
+    }
+
+    /**
+     * Tells two transactions of this connection apart, for what is kept in memory until one ends. The number changes
+     * too when updateWhenFree() starts the active transaction again.
+     *
+     * @return int|null null when none is active
+     */
+    public function getTransactionNumber(): ?int
+    {
+        return $this->isTransactionActive() ? $this->transactionNumber : null;
     }
 
     public function beginTransaction(): void
     {
+        $this->leaveParentProcess();
         if ($this->transactionLevel === 0) {
             if (!$this->supportsTransactions()) {
                 throw TransactionsNotSupportedException::create();
@@ -352,26 +412,75 @@ final class Connection
 
             try {
                 $session = $this->getManager()->startSession();
-                $session->startTransaction(
-                    [
-                        'readConcern' => new ReadConcern(ReadConcern::SNAPSHOT),
-                        'writeConcern' => new WriteConcern(WriteConcern::MAJORITY),
-                        'readPreference' => $this->getPrimary(),
-                    ]
-                );
+                $this->startTransaction($session);
             } catch (DriverException $e) {
                 throw $this->convert($e);
             }
 
             $this->session = $session;
-            $this->rollbackOnly = false;
         }
 
         ++$this->transactionLevel;
     }
 
+    private function startTransaction(Session $session): void
+    {
+        $session->startTransaction(
+            [
+                'readConcern' => new ReadConcern(ReadConcern::SNAPSHOT),
+                'writeConcern' => new WriteConcern(WriteConcern::MAJORITY),
+                'readPreference' => $this->getPrimary(),
+            ]
+        );
+        ++$this->transactionNumber;
+        $this->transactionStart = microtime(true);
+        $this->rollbackOnly = false;
+        $this->hasWritten = false;
+    }
+
+    /**
+     * An update that waits for another transaction to end, as SELECT ... FOR UPDATE does in SQL.
+     *
+     * MongoDB refuses it at once. While the active transaction has written nothing, it can start again without a loss,
+     * and it then reads what the other one stored. After a write, the refusal comes out as with every update.
+     *
+     * So whatever the caller read in this transaction before has to be read again afterwards.
+     *
+     * @param array<string, mixed> $filter
+     * @param array<int|string, mixed> $update
+     */
+    public function updateWhenFree(
+        string $collection,
+        array $filter,
+        array $update
+    ): int {
+        for ($attempt = 1; ; ++$attempt) {
+            $session = $this->isTransactionActive() && !$this->hasWritten && !$this->rollbackOnly
+                ? $this->session
+                : null;
+            try {
+                return $this->update($collection, $filter, $update);
+            } catch (TransactionConflictException $e) {
+                if ($session === null || $attempt === self::LOCK_ATTEMPTS) {
+                    throw $e;
+                }
+            }
+
+            usleep(self::LOCK_WAIT_MICROSECONDS);
+            try {
+                if ($session->isInTransaction()) {
+                    $session->abortTransaction();
+                }
+                $this->startTransaction($session);
+            } catch (DriverException $e) {
+                throw $this->convert($e);
+            }
+        }
+    }
+
     public function commit(): void
     {
+        $this->leaveParentProcess();
         if ($this->transactionLevel === 0) {
             throw new MongoDbException('There is no active transaction');
         }
@@ -400,6 +509,7 @@ final class Connection
 
     public function rollBack(): void
     {
+        $this->leaveParentProcess();
         if ($this->transactionLevel === 0) {
             throw new MongoDbException('There is no active transaction');
         }
@@ -457,6 +567,7 @@ final class Connection
         BulkWrite $bulk
     ): array {
         return $this->guard(function () use ($collection, $bulk): array {
+            $this->hasWritten = true;
             $options = $this->session !== null
                 ? ['session' => $this->session]
                 : ['writeConcern' => new WriteConcern(WriteConcern::MAJORITY)];
@@ -481,6 +592,7 @@ final class Connection
      */
     private function guard(callable $operation)
     {
+        $this->leaveParentProcess();
         try {
             return $operation();
         } catch (DriverException $e) {
@@ -508,11 +620,34 @@ final class Connection
         if (
             $code === self::WRITE_CONFLICT
             || $code === self::NO_SUCH_TRANSACTION
+            || $code === self::TRANSACTION_TOO_LONG
             || $this->hasLabel($e, 'TransientTransactionError')
         ) {
+            $hasEnded = $code === self::NO_SUCH_TRANSACTION || $code === self::TRANSACTION_TOO_LONG;
+            if ($hasEnded && $this->transactionLevel > 0) {
+                $seconds = microtime(true) - $this->transactionStart;
+                $limit = $this->getTransactionTimeLimit();
+                if ($code === self::TRANSACTION_TOO_LONG || $seconds >= ($limit ?? self::DEFAULT_TIME_LIMIT)) {
+                    return new TransactionTooLongException(
+                        sprintf(
+                            'MongoDB ended the transaction after %d seconds, nothing was saved. The server setting '
+                            . 'transactionLifetimeLimitSeconds allows %s.',
+                            (int)$seconds,
+                            $limit === null
+                                ? sprintf('%d seconds unless it was changed', self::DEFAULT_TIME_LIMIT)
+                                : sprintf('%d seconds', $limit)
+                        ),
+                        $code,
+                        $e
+                    );
+                }
+            }
+            $reason = $hasEnded
+                ? 'The database ended the transaction, nothing was saved. Try again. '
+                : 'Another program changed the same content at the same time, nothing was saved. Try again. ';
+
             return new TransactionConflictException(
-                'Another program changed the same content at the same time, nothing was saved. Try again. ' .
-                $e->getMessage(),
+                $reason . $e->getMessage(),
                 $code,
                 $e
             );
@@ -564,13 +699,33 @@ final class Connection
 
     private function getManager(): Manager
     {
+        $this->leaveParentProcess();
         if ($this->manager === null) {
             if (!extension_loaded('mongodb')) {
                 throw new MongoDbException('MongoDB as the database needs the PHP extension mongodb');
             }
-            $this->manager = new Manager($this->settings->getUri());
+            $this->manager = $this->processId === null
+                ? new Manager($this->settings->getUri())
+                : new Manager($this->settings->getUri(), [], ['disableClientPersistence' => true]);
+            $this->processId = getmypid() ?: 0;
         }
 
         return $this->manager;
+    }
+
+    /**
+     * A forked process must not go on with the connection of its parent: both would read from the same socket and get
+     * the answers of the other. The transaction stays with the parent, too.
+     */
+    private function leaveParentProcess(): void
+    {
+        if ($this->manager === null || $this->processId === (getmypid() ?: 0)) {
+            return;
+        }
+
+        $this->manager = null;
+        $this->session = null;
+        $this->transactionLevel = 0;
+        $this->rollbackOnly = false;
     }
 }

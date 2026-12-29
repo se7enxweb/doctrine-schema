@@ -10,7 +10,8 @@ declare(strict_types=1);
  * The collections Exponential and the Platform share, with the names and defaults of Exponential's share/db_schema.dba,
  * and the fields and collections only the Platform has.
  *
- * fields: name => [type, default]; counter: the field that gets a new id; indexes: name => [fields, unique].
+ * fields: name => [type, default, true when it can be null in spite of its default]; counter: the field that gets a
+ * new id; indexes: name => [fields, unique].
  * Exponential finds the counter field of a collection by its index PRIMARY, so these names must stay.
  */
 return [
@@ -156,7 +157,7 @@ return [
     'ezcontentclass_attribute' => [
         'counter' => 'id',
         'fields' => [
-            'can_translate' => ['integer', 1],
+            'can_translate' => ['integer', 1, true],
             'category' => ['text', ''],
             'contentclass_id' => ['integer', 0],
             'data_float1' => ['float', null],
@@ -262,7 +263,7 @@ return [
             'published' => ['integer', 0],
             'remote_id' => ['text', null],
             'section_id' => ['integer', 0],
-            'status' => ['integer', 0],
+            'status' => ['integer', 0, true],
         ],
         'indexes' => [
             'PRIMARY' => [['id'], true],
@@ -280,13 +281,13 @@ return [
     'ezcontentobject_attribute' => [
         'counter' => 'id',
         'fields' => [
-            'attribute_original_id' => ['integer', 0],
+            'attribute_original_id' => ['integer', 0, true],
             'contentclassattribute_id' => ['integer', 0],
             'contentobject_id' => ['integer', 0],
             'data_float' => ['float', null],
             'data_int' => ['integer', null],
             'data_text' => ['text', null],
-            'data_type_string' => ['text', ''],
+            'data_type_string' => ['text', '', true],
             'id' => ['integer', null],
             'language_code' => ['text', ''],
             'language_id' => ['integer', 0],
@@ -346,15 +347,15 @@ return [
             'is_hidden' => ['integer', 0],
             'is_invisible' => ['integer', 0],
             'main_node_id' => ['integer', null],
-            'modified_subnode' => ['integer', 0],
+            'modified_subnode' => ['integer', 0, true],
             'node_id' => ['integer', 0],
             'parent_node_id' => ['integer', 0],
             'path_identification_string' => ['text', null],
             'path_string' => ['text', ''],
             'priority' => ['integer', 0],
             'remote_id' => ['text', ''],
-            'sort_field' => ['integer', 1],
-            'sort_order' => ['integer', 1],
+            'sort_field' => ['integer', 1, true],
+            'sort_order' => ['integer', 1, true],
             'trashed' => ['integer', 0],
             'trashed_by' => ['integer', 0],
             'trashed_via' => ['text', ''],
@@ -380,15 +381,15 @@ return [
             'is_hidden' => ['integer', 0],
             'is_invisible' => ['integer', 0],
             'main_node_id' => ['integer', null],
-            'modified_subnode' => ['integer', 0],
+            'modified_subnode' => ['integer', 0, true],
             'node_id' => ['integer', null],
             'parent_node_id' => ['integer', 0],
             'path_identification_string' => ['text', null],
             'path_string' => ['text', ''],
             'priority' => ['integer', 0],
             'remote_id' => ['text', ''],
-            'sort_field' => ['integer', 1],
-            'sort_order' => ['integer', 1],
+            'sort_field' => ['integer', 1, true],
+            'sort_order' => ['integer', 1, true],
         ],
         'indexes' => [
             'PRIMARY' => [['node_id'], true],
@@ -415,7 +416,7 @@ return [
             'status' => ['integer', 0],
             'user_id' => ['integer', 0],
             'version' => ['integer', 0],
-            'workflow_event_pos' => ['integer', 0],
+            'workflow_event_pos' => ['integer', 0, true],
         ],
         'indexes' => [
             'PRIMARY' => [['id'], true],
@@ -506,10 +507,10 @@ return [
             'contentobject_attribute_id' => ['integer', 0],
             'controls' => ['text', null],
             'filename' => ['text', ''],
-            'has_controller' => ['integer', 0],
+            'has_controller' => ['integer', 0, true],
             'height' => ['integer', null],
-            'is_autoplay' => ['integer', 0],
-            'is_loop' => ['integer', 0],
+            'is_autoplay' => ['integer', 0, true],
+            'is_loop' => ['integer', 0, true],
             'mime_type' => ['text', ''],
             'original_filename' => ['text', ''],
             'pluginspage' => ['text', null],
@@ -526,7 +527,7 @@ return [
         'fields' => [
             'contentobject_id' => ['integer', null],
             'contentobject_version' => ['integer', null],
-            'from_node_id' => ['integer', 0],
+            'from_node_id' => ['integer', 0, true],
             'id' => ['integer', null],
             'is_hidden' => ['integer', 0],
             'is_main' => ['integer', 0],
@@ -535,8 +536,8 @@ return [
             'parent_remote_id' => ['text', ''],
             'priority' => ['integer', 0],
             'remote_id' => ['text', '0'],
-            'sort_field' => ['integer', 1],
-            'sort_order' => ['integer', 1],
+            'sort_field' => ['integer', 1, true],
+            'sort_order' => ['integer', 1, true],
         ],
         'indexes' => [
             'PRIMARY' => [['id'], true],
@@ -634,7 +635,7 @@ return [
             'is_new' => ['integer', 0],
             'name' => ['text', ''],
             'value' => ['text', null],
-            'version' => ['integer', 0],
+            'version' => ['integer', 0, true],
         ],
         'indexes' => [
             'PRIMARY' => [['id'], true],
@@ -687,7 +688,7 @@ return [
             'identifier' => ['text', null],
             'locale' => ['text', null],
             'name' => ['text', null],
-            'navigation_part_identifier' => ['text', 'ezcontentnavigationpart'],
+            'navigation_part_identifier' => ['text', 'ezcontentnavigationpart', true],
         ],
         'indexes' => [
             'PRIMARY' => [['id'], true],
@@ -827,8 +828,8 @@ return [
         'fields' => [
             'contentobject_id' => ['integer', null],
             'id' => ['integer', null],
-            'limit_identifier' => ['text', ''],
-            'limit_value' => ['text', ''],
+            'limit_identifier' => ['text', '', true],
+            'limit_value' => ['text', '', true],
             'role_id' => ['integer', null],
         ],
         'indexes' => [

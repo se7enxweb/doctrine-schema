@@ -22,11 +22,11 @@ final class CollectionDefinitions
     public const TYPE_FLOAT = 'float';
     public const TYPE_TEXT = 'text';
 
-    /** @var array<string, array{counter: string|null, fields: array<string, array{string, mixed}>, indexes: array<string, array{string[], bool}>}> */
+    /** @var array<string, array{counter: string|null, fields: array<string, array{0: string, 1: mixed, 2?: bool}>, indexes: array<string, array{string[], bool}>}> */
     private $collections;
 
     /**
-     * @param array<string, array{counter: string|null, fields: array<string, array{string, mixed}>, indexes: array<string, array{string[], bool}>}> $additionalCollections
+     * @param array<string, array{counter: string|null, fields: array<string, array{0: string, 1: mixed, 2?: bool}>, indexes: array<string, array{string[], bool}>}> $additionalCollections
      */
     public function __construct(array $additionalCollections = [])
     {
@@ -63,6 +63,33 @@ final class CollectionDefinitions
     }
 
     /**
+     * The documents a unique index is for. SQL allows any number of rows without a value in a unique column, while
+     * MongoDB counts a missing value as a value, so the index leaves out documents without one. Comparisons in the
+     * filter hold for values of the same kind only; a query for a value of that kind can still use the index.
+     *
+     * @return array<string, array<string, mixed>> empty when the index is for all documents
+     */
+    public function getUniqueIndexFilter(
+        string $collection,
+        string $index
+    ): array {
+        list($fields, $unique) = $this->get($collection)['indexes'][$index];
+        if (!$unique || $index === 'PRIMARY') {
+            return [];
+        }
+
+        $filter = [];
+        foreach ($fields as $field) {
+            list($type, $default) = $this->get($collection)['fields'][$field];
+            if ($default === null) {
+                $filter[$field] = ['$gte' => $type === self::TYPE_TEXT ? '' : -INF];
+            }
+        }
+
+        return $filter;
+    }
+
+    /**
      * @return array<string, mixed> field => default
      */
     public function getDefaults(string $collection): array
@@ -73,6 +100,18 @@ final class CollectionDefinitions
         }
 
         return $defaults;
+    }
+
+    /**
+     * False for a field that is declared NOT NULL in SQL.
+     */
+    public function allowsNull(
+        string $collection,
+        string $field
+    ): bool {
+        $definition = $this->get($collection)['fields'][$field] ?? null;
+
+        return $definition === null || $definition[1] === null || ($definition[2] ?? false);
     }
 
     /**
@@ -165,7 +204,7 @@ final class CollectionDefinitions
     }
 
     /**
-     * @return array{counter: string|null, fields: array<string, array{string, mixed}>, indexes: array<string, array{string[], bool}>}
+     * @return array{counter: string|null, fields: array<string, array{0: string, 1: mixed, 2?: bool}>, indexes: array<string, array{string[], bool}>}
      */
     private function get(string $collection): array
     {

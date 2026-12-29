@@ -66,6 +66,67 @@ final class IdGeneratorTest extends BaseMongoDbTestCase
         self::assertSame('ezpreferences', $generator->getCounterName('ezpreferences'));
     }
 
+    public function testATransactionTakesManyIdsWithFewChangesOfTheCounter(): void
+    {
+        $generator = new IdGenerator($this->connection, 8);
+        $this->connection->beginTransaction();
+        $ids = $changes = [];
+        for ($i = 0; $i < 20; ++$i) {
+            $ids[] = $generator->next('ezsection');
+            $changes[$this->getCounterValue()] = true;
+        }
+        $this->connection->commit();
+
+        self::assertSame(range(1, 20), $ids);
+        self::assertSame([1, 3, 7, 15, 23], array_keys($changes), 'Blocks of 1, 2, 4, 8 and 8 ids');
+        self::assertSame(24, $generator->next('ezsection'), 'What is left of a block is not used later');
+    }
+
+    public function testTwoProgramsWithBlocksNeverGetTheSameId(): void
+    {
+        $other = $this->connect();
+        $this->connection->beginTransaction();
+        $other->beginTransaction();
+        $generators = [new IdGenerator($this->connection), new IdGenerator($other)];
+        $ids = [[], []];
+        for ($i = 0; $i < 50; ++$i) {
+            foreach ($generators as $program => $generator) {
+                $ids[$program][] = $generator->next('ezsection');
+            }
+        }
+        $other->rollBack();
+        $this->connection->rollBack();
+
+        self::assertCount(100, array_unique(array_merge(...$ids)));
+        foreach ($ids as $idsOfProgram) {
+            $sorted = $idsOfProgram;
+            sort($sorted);
+            self::assertSame($sorted, $idsOfProgram, 'A later id is a higher one');
+        }
+    }
+
+    public function testAnIdChosenElsewhereInsideOfABlockIsNotGivenOutAgain(): void
+    {
+        $generator = new IdGenerator($this->connection);
+        $this->connection->beginTransaction();
+        $generator->next('ezsection');
+        self::assertSame(2, $generator->next('ezsection'), 'The first of a block of two');
+
+        $generator->notice('ezsection', 'id', 3);
+        self::assertSame(4, $generator->next('ezsection'));
+
+        $ids = $generator->reserve('ezsection', 'id', 5);
+        self::assertGreaterThan($ids[4], $generator->next('ezsection'));
+        $this->connection->rollBack();
+    }
+
+    private function getCounterValue(): int
+    {
+        return (int)$this->connection->runOutsideTransaction(
+            ['find' => 'ezsequence', 'filter' => ['_id' => 'ezsection.id']]
+        )[0]['seq'];
+    }
+
     public function testRolledBackTransactionLeavesAGapAndNoDuplicate(): void
     {
         $generator = new IdGenerator($this->connection);
@@ -75,6 +136,20 @@ final class IdGeneratorTest extends BaseMongoDbTestCase
         $this->connection->rollBack();
 
         self::assertSame($id + 1, $generator->next('ezsection'));
+    }
+
+    public function testCountersOfARestoredDatabaseAreFoundAgain(): void
+    {
+        $generator = new IdGenerator($this->connection);
+        $this->connection->insert('ezsection', ['id' => 40]);
+        self::assertSame(41, $generator->next('ezsection'));
+
+        $this->connection->delete('ezsequence', []);
+        self::assertSame([41, 42], $generator->reserve('ezsection', 'id', 2));
+
+        $this->connection->insert('ezsection', ['id' => 90]);
+        $this->connection->delete('ezsequence', []);
+        self::assertSame(91, $generator->next('ezsection'));
     }
 
     public function testManyProcessesNeverGetTheSameId(): void
