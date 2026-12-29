@@ -44,6 +44,12 @@ services:
             - { name: doctrine.middleware, priority: !php/const Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware::PRIORITY }
             - { name: monolog.logger, channel: doctrine }
 
+    Ibexa\DoctrineSchema\Database\Oracle\OracleMiddleware:
+        autoconfigure: false
+        tags:
+            # next to the real driver, below every other middleware
+            - { name: doctrine.middleware, priority: !php/const Ibexa\DoctrineSchema\Database\Oracle\OracleMiddleware::PRIORITY }
+
     Ibexa\DoctrineSchema\Builder\SchemaBuilder:
         arguments:
             $eventDispatcher: '@event_dispatcher'
