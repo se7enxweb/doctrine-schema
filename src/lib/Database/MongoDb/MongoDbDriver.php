@@ -34,7 +34,9 @@ final class MongoDbDriver implements Driver
      */
     public static function getUrl(Connection $connection): ?string
     {
-        $url = $connection->getParams()[self::URL_PARAMETER] ?? null;
+        /** @var array<string, mixed> $params with parameters of its own, which DBAL does not list */
+        $params = $connection->getParams();
+        $url = $params[self::URL_PARAMETER] ?? null;
 
         return is_string($url) ? $url : null;
     }

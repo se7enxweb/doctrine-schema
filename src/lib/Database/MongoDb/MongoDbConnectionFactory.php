@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\MongoDb;
 
+use Doctrine\Bundle\DoctrineBundle\ConnectionFactory;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Ibexa\DoctrineSchema\MongoDb\ConnectionSettings;
@@ -23,7 +24,7 @@ use SensitiveParameter;
 final readonly class MongoDbConnectionFactory
 {
     /**
-     * @param \Doctrine\Bundle\DoctrineBundle\ConnectionFactory $innerFactory final and internal, so not named as type
+     * @param ConnectionFactory $innerFactory final and internal, so not named as type
      */
     public function __construct(private object $innerFactory) {}
 

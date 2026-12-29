@@ -13,8 +13,8 @@ use Ibexa\DoctrineSchema\MongoDb\ConnectionSettings;
 use Ibexa\DoctrineSchema\MongoDb\Exception\DuplicateKeyException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\MongoDbException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionConflictException;
-use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionTooLongException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionsNotSupportedException;
+use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionTooLongException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Throwable;
@@ -207,7 +207,7 @@ final class ConnectionTest extends BaseMongoDbTestCase
         try {
             $this->connection->beginTransaction();
             $this->connection->insert('ezsection', ['id' => 4]);
-            for ($second = 0; $second < 20 && $message === null; ++$second) {
+            for ($second = 0; $second < 20; ++$second) {
                 sleep(1);
                 $this->connection->count('ezsection');
             }
@@ -384,16 +384,11 @@ final class ConnectionTest extends BaseMongoDbTestCase
         if (!function_exists('pcntl_fork')) {
             self::markTestSkipped('Needs the PHP extension pcntl');
         }
-        $process = proc_open(
-            [PHP_BINARY, __DIR__ . '/_fixtures/fork_in_transaction.php', $this->url],
-            [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
-            $pipes
-        );
-        self::assertIsResource($process);
-        $output = (string)stream_get_contents($pipes[1]);
-        self::assertSame(0, proc_close($process), $output);
+        $command = [PHP_BINARY, __DIR__ . '/_fixtures/fork_in_transaction.php', $this->url];
+        exec(implode(' ', array_map('escapeshellarg', $command)) . ' 2>&1', $output, $exitCode);
 
-        self::assertSame("child: 3 documents, wrote one\nparent: committed\n", $output);
+        self::assertSame(['child: 3 documents, wrote one', 'parent: committed'], $output);
+        self::assertSame(0, $exitCode);
         self::assertSame(1, $this->connection->count('ezsection', ['id' => 4]), 'Written by the parent');
         self::assertSame(1, $this->connection->count('ezsection', ['id' => 5]), 'Written by the child');
     }

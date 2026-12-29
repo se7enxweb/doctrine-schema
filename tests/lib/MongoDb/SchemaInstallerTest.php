@@ -96,14 +96,9 @@ final class SchemaInstallerTest extends BaseMongoDbTestCase
         if ($file === '') {
             self::markTestSkipped('The environment variable EXPONENTIAL_SCHEMA names no file');
         }
-        $process = proc_open(
-            [PHP_BINARY, __DIR__ . '/_fixtures/create_exponential_indexes.php', $this->url, $file, $state],
-            [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
-            $pipes
-        );
-        self::assertIsResource($process);
-        $output = (string)stream_get_contents($pipes[1]);
-        self::assertSame(0, proc_close($process), $output);
+        $command = [PHP_BINARY, __DIR__ . '/_fixtures/create_exponential_indexes.php', $this->url, $file, $state];
+        exec(implode(' ', array_map('escapeshellarg', $command)) . ' 2>&1', $output, $exitCode);
+        self::assertSame(0, $exitCode, implode("\n", $output));
         $before = $this->connection->listIndexes('ezcontentobject');
         self::assertContains('ezcontentobject_remote_id', array_column($before, 'name'));
 

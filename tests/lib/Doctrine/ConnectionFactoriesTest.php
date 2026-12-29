@@ -26,7 +26,7 @@ final class ConnectionFactoriesTest extends TestCase
     private const string FACTORY = 'doctrine.dbal.connection_factory';
     private const string URL = 'mongodb://db1,db2:27018/site?replicaSet=rs0';
 
-    private object $factory;
+    private MongoDbConnectionFactory $factory;
 
     protected function setUp(): void
     {
@@ -40,7 +40,9 @@ final class ConnectionFactoriesTest extends TestCase
         }
         $container->compile();
 
-        $this->factory = $container->get(self::FACTORY);
+        $factory = $container->get(self::FACTORY);
+        self::assertInstanceOf(MongoDbConnectionFactory::class, $factory, 'It has to see the address first');
+        $this->factory = $factory;
     }
 
     public function testMongoDb(): void

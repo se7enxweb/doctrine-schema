@@ -8,9 +8,8 @@ declare(strict_types=1);
 
 namespace Ibexa\Tests\DoctrineSchema\Database\MongoDb;
 
-use Doctrine\DBAL\Configuration;
+use Doctrine\Bundle\DoctrineBundle\ConnectionFactory;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception as DBALException;
 use Ibexa\Contracts\DoctrineSchema\Exception\SqlOnMongoDbException;
 use Ibexa\DoctrineSchema\Database\MongoDb\MongoDbConnectionFactory;
@@ -22,32 +21,16 @@ final class MongoDbConnectionFactoryTest extends TestCase
 {
     private const string URL = 'mongodb://user:secret@db1,db2:27018/site?replicaSet=rs0';
 
-    /** @var array<string, string>|null */
-    public ?array $mappingTypes = null;
-
     private MongoDbConnectionFactory $factory;
 
     protected function setUp(): void
     {
-        $this->factory = new MongoDbConnectionFactory(new class($this) {
-            public function __construct(private readonly MongoDbConnectionFactoryTest $test) {}
-
-            /**
-             * @param array<string, mixed> $params
-             * @param array<string, string> $mappingTypes
-             */
-            public function createConnection(
-                array $params,
-                ?Configuration $config = null,
-                array $mappingTypes = []
-            ): Connection {
-                $this->test->mappingTypes = $mappingTypes;
-
-                return DriverManager::getConnection($params, $config);
-            }
-        });
+        $this->factory = new MongoDbConnectionFactory(new ConnectionFactory());
     }
 
+    /**
+     * With types of SQL columns the factory of DoctrineBundle asks for the platform, which MongoDB does not have.
+     */
     public function testConnectionOfMongoDbIsCreatedWithoutAsking(): void
     {
         $connection = $this->factory->createConnection(
@@ -58,7 +41,6 @@ final class MongoDbConnectionFactoryTest extends TestCase
 
         self::assertSame(self::URL, MongoDbDriver::getUrl($connection));
         self::assertArrayNotHasKey('url', $connection->getParams());
-        self::assertSame([], $this->mappingTypes);
         self::assertFalse($connection->isConnected());
     }
 
@@ -68,8 +50,8 @@ final class MongoDbConnectionFactoryTest extends TestCase
         $connection = $this->factory->createConnection($params, null, ['enum' => 'string']);
 
         self::assertNull(MongoDbDriver::getUrl($connection));
-        self::assertSame($params, $connection->getParams());
-        self::assertSame(['enum' => 'string'], $this->mappingTypes);
+        self::assertSame($params, array_intersect_key($connection->getParams(), $params));
+        self::assertSame('string', $connection->getDatabasePlatform()->getDoctrineTypeMapping('enum'));
         self::assertSame(1, (int)$connection->fetchOne('SELECT 1'));
     }
 

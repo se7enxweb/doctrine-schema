@@ -71,7 +71,7 @@ final class SchemaInstaller
         $warnings = [];
         foreach ($this->definitions->getNames() as $collection) {
             foreach ($this->connection->listIndexes($collection) as $index) {
-                $fields = array_keys($index['key']);
+                $fields = array_map('strval', array_keys($index['key']));
                 if (empty($index['unique']) || $this->isUniqueForThePlatform($collection, $index)) {
                     continue;
                 }
