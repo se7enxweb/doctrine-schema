@@ -207,7 +207,6 @@ final class RealDatabaseTest extends TestCase
         $configuration->setMiddlewares(
             $isMiddlewareUsed ? [$recorder, $this->createMiddleware(new ResilienceOptions(idleCheckAfter: 0.0))] : [$recorder]
         );
-        /** @phpstan-ignore argument.type */
         $connection = DriverManager::getConnection($parameters, $configuration);
 
         $this->createTable($connection);
