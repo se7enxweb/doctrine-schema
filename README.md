@@ -166,6 +166,36 @@ The setting is not kept in the file. Exponential on the same database goes on as
 deletes such rows. Switch the check off while a migration changes tables: Doctrine rebuilds a changed table, and SQLite
 then deletes the rows that refer to it.
 
+## SQL Server
+
+The driver for Microsoft SQL Server is **in preparation**: its own tests run on SQL Server 2022, the Platform as a whole
+is not released for it yet. It uses the PHP extension `sqlsrv` and Microsoft's ODBC driver.
+
+### Indexed texts take at most 840 characters
+
+SQL Server cannot index a text without a length, and an index entry takes at most 1,700 bytes. A text that is part of an
+index is therefore an `NVARCHAR(840)`; every other text has no such limit. These fields are concerned:
+
+| Field | What it holds |
+|---|---|
+| `ibexa_url.url` | the address of an external link |
+| `ibexa_url_alias_ml.text`, `ibexa_url_alias_ml.action` | one part of the address of a page, and where it leads |
+| `ibexa_url_alias.source_url`, `ibexa_url_alias.destination_url` | addresses of the older table of aliases |
+| `ibexa_content_tree.path_identification_string`, `ibexa_content_trash.path_identification_string` | the path of a page as a text, with the names of all pages above it |
+| `ibexa_image_file.filepath` | the path of an image |
+| `ibexa_dfs_file.name`, `ibexa_dfs_file.name_trunk` | the path of a file, when files are kept in the database |
+
+In a database shared with Exponential the tables have its names, and Exponential's own tables have the same limit.
+
+A longer text is refused with an error, and nothing of that statement is saved. It is never cut. Check these fields
+before you move an existing database to SQL Server, most of all links to external pages. On MySQL:
+
+```sql
+SELECT id, CHAR_LENGTH(url) FROM ibexa_url WHERE CHAR_LENGTH(url) > 840;
+```
+
+Characters outside of the basic plane of Unicode, such as emojis, count as two.
+
 ## COPYRIGHT
 Copyright (C) 1999-2025 Ibexa AS (formerly eZ Systems AS). All rights reserved.
 

@@ -261,3 +261,8 @@ jobs:
                 run: composer run-script test
                 env:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
+
+            -   name: List the tests on SQL Server, none of them may be skipped
+                run: vendor/bin/phpunit -c phpunit.xml --testdox --fail-on-skipped tests/lib/Database/SqlServer
+                env:
+                    SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
