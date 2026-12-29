@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\MongoDb;
 
-use Ibexa\DoctrineSchema\MongoDb\Exception\MongoDbException;
+use Ibexa\DoctrineSchema\MongoDb\Exception\OperationFailedException;
 use InvalidArgumentException;
 
 /**
@@ -167,7 +167,7 @@ final class IdGenerator
         );
         $value = $result[0]['value']['seq'] ?? null;
         if (!is_numeric($value)) {
-            throw new MongoDbException(sprintf('The counter "%s" gave no new id', $counter));
+            throw new OperationFailedException(sprintf('The counter "%s" gave no new id', $counter));
         }
 
         return (int)$value;
@@ -211,7 +211,7 @@ final class IdGenerator
             // Two programs created the counter at the same moment; now it exists
             $result = $this->connection->runOutsideTransaction($command);
             if (isset($result[0]['writeErrors'])) {
-                throw new MongoDbException(sprintf('The counter "%s" could not be set', $counter));
+                throw new OperationFailedException(sprintf('The counter "%s" could not be set', $counter));
             }
         }
         $this->knownValues[$counter] = $value;

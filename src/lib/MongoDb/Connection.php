@@ -10,6 +10,7 @@ namespace Ibexa\DoctrineSchema\MongoDb;
 
 use Ibexa\DoctrineSchema\MongoDb\Exception\DuplicateKeyException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\MongoDbException;
+use Ibexa\DoctrineSchema\MongoDb\Exception\OperationFailedException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionConflictException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionsNotSupportedException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionTooLongException;
@@ -653,7 +654,7 @@ final class Connection
             );
         }
 
-        return new MongoDbException($e->getMessage(), $code, $e);
+        return new OperationFailedException($e->getMessage(), $code, $e);
     }
 
     private function hasLabel(

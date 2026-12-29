@@ -8,10 +8,12 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\MongoDb\Exception;
 
+use Doctrine\DBAL\Exception as DBALException;
+
 /**
  * A field that always needs a value got none.
  */
-final class MissingValueException extends MongoDbException
+final class MissingValueException extends MongoDbException implements DBALException
 {
     public static function create(
         string $collection,
