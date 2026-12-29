@@ -257,6 +257,11 @@ jobs:
                 env:
                     ORACLE_DATABASE_URL: "oci8://testdb:testdb@127.0.0.1:${{ job.services.oracle.ports[1521] }}/${{ matrix.oracle.service }}"
 
+            -   name: Run the tests of the schema export, none of them may be skipped
+                run: vendor/bin/phpunit -c phpunit.xml --testdox --fail-on-skipped --filter '/with data set "oracle/' tests/lib/Exporter
+                env:
+                    ORACLE_DATABASE_URL: "oci8://testdb:testdb@127.0.0.1:${{ job.services.oracle.ports[1521] }}/${{ matrix.oracle.service }}"
+
     sqlserver-tests:
         name: Tests on SQL Server
         services:
@@ -315,5 +320,10 @@ jobs:
 
             -   name: List the tests on SQL Server, none of them may be skipped
                 run: vendor/bin/phpunit -c phpunit.xml --testdox --fail-on-skipped tests/lib/Database/SqlServer
+                env:
+                    SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
+
+            -   name: Run the tests of the schema export, none of them may be skipped
+                run: vendor/bin/phpunit -c phpunit.xml --testdox --fail-on-skipped --filter '/with data set "sqlserver/' tests/lib/Exporter
                 env:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"

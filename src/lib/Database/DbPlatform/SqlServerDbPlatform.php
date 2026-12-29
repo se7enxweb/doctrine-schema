@@ -9,12 +9,14 @@ declare(strict_types=1);
 namespace Ibexa\DoctrineSchema\Database\DbPlatform;
 
 use Doctrine\DBAL\Configuration;
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLServerPlatform;
 use Doctrine\DBAL\Schema\ForeignKeyConstraint;
 use Doctrine\DBAL\Schema\Identifier;
 use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Types\TextType;
 use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerMiddleware;
+use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerSchemaManager;
 
 /**
  * SQL Server 2017 and later, Azure SQL Database and Azure SQL Managed Instance.
@@ -28,6 +30,11 @@ final class SqlServerDbPlatform extends SQLServerPlatform implements DbPlatformI
 {
     /** An index takes 1,700 bytes; this leaves room for the numbers beside the text. */
     private const string INDEXED_TEXT_TYPE = 'NVARCHAR(840)';
+
+    public function createSchemaManager(Connection $connection): SqlServerSchemaManager
+    {
+        return new SqlServerSchemaManager($connection, $this);
+    }
 
     public function getDriverName(): string
     {
