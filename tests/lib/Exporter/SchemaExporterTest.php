@@ -12,14 +12,19 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
+use Doctrine\DBAL\Platforms\OraclePlatform;
 use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformResolver;
+use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
 use Ibexa\DoctrineSchema\Database\DbPlatform\SqliteDbPlatform;
+use Ibexa\DoctrineSchema\Database\DbPlatform\SqlServerDbPlatform;
 use Ibexa\DoctrineSchema\Exporter\SchemaExporter;
 use Ibexa\DoctrineSchema\Exporter\Table\SchemaTableExporter;
+use Ibexa\DoctrineSchema\Importer\SchemaImporter;
 use Ibexa\Tests\DoctrineSchema\Database\TestDatabaseConfigurationException;
 use Ibexa\Tests\DoctrineSchema\Database\TestDatabaseFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Yaml\Yaml;
 
 class SchemaExporterTest extends TestCase
 {
@@ -44,7 +49,7 @@ class SchemaExporterTest extends TestCase
     {
         $data = [];
 
-        $databasePlatforms = [new SqliteDbPlatform(), new MySQLPlatform()];
+        $databasePlatforms = [new SqliteDbPlatform(), new MySQLPlatform(), new OracleDbPlatform(), new SqlServerDbPlatform()];
 
         // iterate over output files to avoid loading it for each platform
         $directoryIterator = new \DirectoryIterator(__DIR__ . '/_fixtures/output');
@@ -57,22 +62,22 @@ class SchemaExporterTest extends TestCase
             $expectedSchemaDefinition = file_get_contents($outputFilePath);
 
             foreach ($databasePlatforms as $databasePlatform) {
-                $inputFilePath = sprintf(
-                    '%s/_fixtures/input/%s/%s.sql',
-                    __DIR__,
-                    DatabasePlatformResolver::resolveName($databasePlatform)->value ?? $databasePlatform::class,
-                    basename($outputFile->getFilename(), '.yaml')
-                );
+                $platformName = DatabasePlatformResolver::resolveName($databasePlatform)->value ?? $databasePlatform::class;
+                $name = basename($outputFile->getFilename(), '.yaml');
+                $inputFilePath = sprintf('%s/_fixtures/input/%s/%s.sql', __DIR__, $platformName, $name);
+                // what a database cannot store is missing in its export
+                $platformOutputFilePath = sprintf('%s/_fixtures/output/%s/%s.yaml', __DIR__, $platformName, $name);
+                $hasOwnOutput = file_exists($platformOutputFilePath);
                 $inputSchemaSQL = file_exists($inputFilePath)
                     ? file_get_contents($inputFilePath)
                     : null;
 
-                $data[] = [
+                $data[$platformName . ' ' . $name] = [
                     $databasePlatform,
                     $inputSchemaSQL,
-                    $expectedSchemaDefinition,
+                    $hasOwnOutput ? file_get_contents($platformOutputFilePath) : $expectedSchemaDefinition,
                     $inputFilePath,
-                    $outputFilePath,
+                    $hasOwnOutput ? $platformOutputFilePath : $outputFilePath,
                 ];
             }
         }
@@ -103,7 +108,13 @@ class SchemaExporterTest extends TestCase
 
         try {
             $connection = $this->getDatabaseConnection($databasePlatform);
-            $connection->executeStatement($inputSchemaSQL);
+            // Oracle takes one statement at a time
+            $statements = $databasePlatform instanceof OraclePlatform
+                ? array_filter(array_map(trim(...), explode(';', $inputSchemaSQL)))
+                : [$inputSchemaSQL];
+            foreach ($statements as $statement) {
+                $connection->executeStatement($statement);
+            }
             $inputSchema = $connection->createSchemaManager()->introspectSchema();
             $rootDir = dirname(__DIR__, 3);
 
@@ -126,6 +137,38 @@ class SchemaExporterTest extends TestCase
         } catch (TestDatabaseConfigurationException $e) {
             self::markTestSkipped($e->getMessage());
         }
+    }
+
+    /**
+     * @return iterable<string, array{AbstractPlatform}>
+     */
+    public static function providerForTestExportOfAnImportedSchema(): iterable
+    {
+        yield 'oracle' => [new OracleDbPlatform()];
+        yield 'sqlserver' => [new SqlServerDbPlatform()];
+    }
+
+    /**
+     * Every type the repository uses: a schema file, the tables made of it, and the file made of the tables.
+     */
+    #[DataProvider('providerForTestExportOfAnImportedSchema')]
+    public function testExportOfAnImportedSchema(AbstractPlatform $databasePlatform): void
+    {
+        try {
+            $connection = $this->getDatabaseConnection($databasePlatform);
+        } catch (TestDatabaseConfigurationException $e) {
+            self::markTestSkipped($e->getMessage());
+        }
+
+        $schema = (new SchemaImporter())->importFromFile(__DIR__ . '/_fixtures/roundtrip/schema.yaml');
+        foreach ($schema->toSql($connection->getDatabasePlatform()) as $statement) {
+            $connection->executeStatement($statement);
+        }
+
+        self::assertSame(
+            Yaml::parseFile(__DIR__ . '/_fixtures/roundtrip/schema.yaml'),
+            Yaml::parse($this->exporter->export($connection->createSchemaManager()->introspectSchema()))
+        );
     }
 
     /**
