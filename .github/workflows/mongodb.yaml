@@ -61,10 +61,10 @@ jobs:
                 run: |
                     php --ri mongodb
 
-            -   name: Get the tables of Exponential and the class that makes their indexes
+            -   name: Get the tables of Exponential and the classes that make their indexes
                 run: |
-                    classes=lib/ezdbschema/classes
-                    for file in share/db_schema.dba $classes/ezdbschemainterface.php $classes/expmongoschema.php; do
+                    for file in share/db_schema.dba lib/ezdbschema/classes/{ezdbschemainterface,expmongoschema}.php \
+                        lib/ezdb/classes/{ezdbinterface,expmongodb}.php; do
                         curl --fail --silent --show-error --location --retry 5 --retry-all-errors --create-dirs \
                             --output "var/exponential/$file" \
                             "https://raw.githubusercontent.com/se7enxweb/exponential/main/$file"

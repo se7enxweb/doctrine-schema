@@ -48,28 +48,13 @@ final class SchemaInstallerTest extends BaseMongoDbTestCase
     }
 
     /**
-     * The indexes are made by the class of Exponential itself.
+     * The state of a database that an earlier version of Exponential made and that was not upgraded since: its unique
+     * indexes count a missing value as a value.
      */
-    public function testTheIndexesOfExponentialAreKeptAndTheStricterOneIsNamed(): void
+    public function testIndexesOfAnEarlierExponential(): void
     {
-        $file = (string)getenv('EXPONENTIAL_SCHEMA');
-        if ($file === '') {
-            self::markTestSkipped('The environment variable EXPONENTIAL_SCHEMA names no file');
-        }
-        $process = proc_open(
-            [PHP_BINARY, __DIR__ . '/_fixtures/create_exponential_indexes.php', $this->url, $file],
-            [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
-            $pipes
-        );
-        self::assertIsResource($process);
-        $output = (string)stream_get_contents($pipes[1]);
-        self::assertSame(0, proc_close($process), $output);
-        $before = $this->connection->listIndexes('ezcontentobject');
-        self::assertContains('ezcontentobject_remote_id', array_column($before, 'name'));
+        $installer = $this->installOnIndexesOfExponential('earlier');
 
-        $installer = new SchemaInstaller($this->connection, new CollectionDefinitions());
-
-        self::assertSame([], $installer->install());
         self::assertSame(
             [
                 'The index "ezcontentobject_remote_id" of the collection "ezcontentobject" accepts only one document '
@@ -83,6 +68,50 @@ final class SchemaInstallerTest extends BaseMongoDbTestCase
         $this->connection->insert('ezcontentobject', ['id' => 3]);
         $this->expectException(DuplicateKeyException::class);
         $this->connection->insert('ezcontentobject', ['id' => 4]);
+    }
+
+    /**
+     * The state of a database that the present Exponential made, or upgraded: its unique indexes leave out documents
+     * without a value, as those of the Platform do.
+     */
+    public function testIndexesOfThePresentExponential(): void
+    {
+        $installer = $this->installOnIndexesOfExponential('present');
+
+        self::assertSame([], $installer->findStricterIndexes());
+
+        $this->connection->insert('ezcontentobject', ['id' => 1]);
+        $this->connection->insert('ezcontentobject', ['id' => 2]);
+        $this->connection->insert('ezcontentobject', ['id' => 3, 'remote_id' => 'same']);
+        $this->expectException(DuplicateKeyException::class);
+        $this->connection->insert('ezcontentobject', ['id' => 4, 'remote_id' => 'same']);
+    }
+
+    /**
+     * The indexes are made by the classes of Exponential.
+     */
+    private function installOnIndexesOfExponential(string $state): SchemaInstaller
+    {
+        $file = (string)getenv('EXPONENTIAL_SCHEMA');
+        if ($file === '') {
+            self::markTestSkipped('The environment variable EXPONENTIAL_SCHEMA names no file');
+        }
+        $process = proc_open(
+            [PHP_BINARY, __DIR__ . '/_fixtures/create_exponential_indexes.php', $this->url, $file, $state],
+            [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+            $pipes
+        );
+        self::assertIsResource($process);
+        $output = (string)stream_get_contents($pipes[1]);
+        self::assertSame(0, proc_close($process), $output);
+        $before = $this->connection->listIndexes('ezcontentobject');
+        self::assertContains('ezcontentobject_remote_id', array_column($before, 'name'));
+
+        $installer = new SchemaInstaller($this->connection, new CollectionDefinitions());
+        self::assertSame([], $installer->install());
+        self::assertSame($before, array_intersect_key($this->connection->listIndexes('ezcontentobject'), $before));
+
+        return $installer;
     }
 
     public function testUniqueIndexesInAnotherForm(): void
