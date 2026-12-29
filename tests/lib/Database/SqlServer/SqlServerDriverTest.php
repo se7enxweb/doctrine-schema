@@ -25,6 +25,7 @@ use Ibexa\DoctrineSchema\Importer\SchemaImporter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -141,6 +142,30 @@ final class SqlServerDriverTest extends TestCase
         self::assertSame(1, $connection->fetchOne('SELECT 1'));
     }
 
+    /**
+     * The Doctrine bundle sets "utf8" when the configuration names no encoding.
+     */
+    #[TestWith(['utf8'])]
+    #[TestWith(['utf8mb4'])]
+    #[TestWith(['UTF-8'])]
+    public function testEveryNameOfUnicodeKeepsEveryCharacter(string $charset): void
+    {
+        $text = "\u{e4} \u{4e2d} \u{1f600}";
+        $connection = DriverManager::getConnection(
+            ['charset' => $charset] + $this->getConnection()->getParams(),
+            $this->getConnection()->getConfiguration()
+        );
+        $connection->insert('ds_parent', ['name' => $text, 'action' => 'a', 'data' => $text]);
+
+        foreach ([$connection, $this->getConnection()] as $reader) {
+            self::assertSame(
+                ['name' => $text, 'data' => $text],
+                $reader->fetchAssociative('SELECT name, data FROM ds_parent WHERE name = ?', [$text])
+            );
+        }
+        $connection->close();
+    }
+
     public function testEmptyTextIsFound(): void
     {
         $connection = $this->getConnection();
@@ -193,6 +218,22 @@ final class SqlServerDriverTest extends TestCase
         }
     }
 
+    public function testNoRowIsAskedForOrAColumnIsSortedTwice(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'a']);
+        $connection->insert('ds_parent', ['name' => 'b']);
+
+        $query = $connection->createQueryBuilder()->select('p.name')->from('ds_parent', 'p');
+        self::assertSame([], (clone $query)->setMaxResults(0)->fetchFirstColumn());
+        self::assertSame([], (clone $query)->distinct()->setMaxResults(0)->setFirstResult(1)->fetchFirstColumn());
+
+        $query->orderBy('p.name', 'DESC')->addOrderBy('p.name', 'ASC');
+        self::assertSame([], (clone $query)->setMaxResults(0)->fetchFirstColumn());
+        self::assertSame(['b', 'a'], $query->fetchFirstColumn());
+        self::assertSame(['a'], $query->setFirstResult(1)->setMaxResults(5)->fetchFirstColumn());
+    }
+
     public function testRollback(): void
     {
         $connection = $this->getConnection();
@@ -201,6 +242,63 @@ final class SqlServerDriverTest extends TestCase
         $connection->rollBack();
 
         self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+    }
+
+    /**
+     * "abc" is no number: this error ends the transaction, and a TRUNCATE of a table with children does it too.
+     */
+    #[TestWith(["SELECT id FROM ds_parent WHERE id = 'abc'"])]
+    #[TestWith(['TRUNCATE TABLE ds_parent'])]
+    public function testNothingIsSavedAfterTheServerEndedTheTransaction(string $sql): void
+    {
+        $connection = $this->getConnection();
+        $connection->beginTransaction();
+        $connection->insert('ds_parent', ['name' => 'before']);
+        // a transaction inside the first one has a savepoint
+        $connection->beginTransaction();
+        $this->assertStatementFails($connection, $sql);
+        $connection->rollBack();
+
+        $this->assertStatementFails($connection, "INSERT INTO ds_parent (name) VALUES ('after')");
+
+        try {
+            $connection->commit();
+            self::fail('The transaction was saved.');
+        } catch (DriverException $exception) {
+            self::assertStringContainsString('SQL Server ended the transaction', $exception->getMessage());
+        }
+
+        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+
+        $connection->beginTransaction();
+        $connection->insert('ds_parent', ['name' => 'later']);
+        $connection->commit();
+        self::assertSame('later', $connection->fetchOne('SELECT name FROM ds_parent'));
+    }
+
+    public function testATransactionGoesOnAfterAnErrorOfOneStatement(): void
+    {
+        $connection = $this->getConnection();
+        $connection->beginTransaction();
+        $connection->insert('ds_parent', ['id' => 7, 'name' => 'a']);
+        $this->assertStatementFails($connection, "INSERT INTO ds_parent (id, name) VALUES (7, 'b')");
+        $connection->insert('ds_parent', ['id' => 8, 'name' => 'c']);
+        $connection->commit();
+
+        self::assertSame(['a', 'c'], $connection->fetchFirstColumn('SELECT name FROM ds_parent ORDER BY name'));
+    }
+
+    private function assertStatementFails(
+        Connection $connection,
+        string $sql
+    ): void {
+        try {
+            $connection->executeStatement($sql);
+        } catch (DriverException) {
+            return;
+        }
+
+        self::fail('The statement was accepted: ' . $sql);
     }
 
     public function testUniqueConstraint(): void

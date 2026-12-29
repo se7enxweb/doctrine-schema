@@ -21,6 +21,12 @@ final class SqlServerConnection implements Connection
 
     private ?int $lastInsertId = null;
 
+    /** Set while a transaction is open. */
+    private ?int $transactionId = null;
+
+    /** The error after which the server ended the open transaction. */
+    private ?SqlServerException $endOfTransaction = null;
+
     /** @var array<string, string|null> identity column per table */
     private array $identityColumns = [];
 
@@ -72,6 +78,39 @@ final class SqlServerConnection implements Connection
         bool $isInsert,
         array $columnNames = []
     ): SqlServerResult {
+        if ($this->endOfTransaction !== null) {
+            if (preg_match('/^\s*ROLLBACK\s+TRAN/i', $sql) === 1) {
+                // the savepoint went with the transaction, and so did everything after it
+                return new SqlServerResult([], [], 0);
+            }
+
+            // SET belongs to the session, not to the transaction
+            if (preg_match('/^\s*SET\s/i', $sql) !== 1) {
+                throw SqlServerException::transactionEnded($this->endOfTransaction);
+            }
+        }
+
+        try {
+            return $this->run($sql, $parameters, $isInsert, $columnNames);
+        } catch (SqlServerException $exception) {
+            if ($this->transactionId !== null && !$this->isTransactionOpen($this->transactionId)) {
+                $this->endOfTransaction ??= $exception;
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param list<mixed> $parameters
+     * @param array<string, string> $columnNames
+     */
+    private function run(
+        string $sql,
+        array $parameters,
+        bool $isInsert,
+        array $columnNames
+    ): SqlServerResult {
         if ($isInsert) {
             // the id of an earlier INSERT is never the id of this one
             $this->lastInsertId = null;
@@ -115,17 +154,39 @@ final class SqlServerConnection implements Connection
         if (!sqlsrv_begin_transaction($this->connection)) {
             throw SqlServerException::fromLastError();
         }
+
+        $this->endOfTransaction = null;
+        try {
+            $this->transactionId = $this->readTransactionId();
+        } catch (SqlServerException $exception) {
+            // without the id nobody would notice the end of the transaction
+            sqlsrv_rollback($this->connection);
+
+            throw $exception;
+        }
     }
 
     public function commit(): void
     {
+        if ($this->endOfTransaction !== null) {
+            $exception = SqlServerException::transactionEnded($this->endOfTransaction);
+            // for Doctrine the transaction is over after a COMMIT, also when it failed
+            $this->rollBack();
+
+            throw $exception;
+        }
+
         if (!sqlsrv_commit($this->connection)) {
             throw SqlServerException::fromLastError();
         }
+
+        $this->transactionId = null;
     }
 
     public function rollBack(): void
     {
+        $this->endOfTransaction = null;
+        $this->transactionId = null;
         if (!sqlsrv_rollback($this->connection)) {
             throw SqlServerException::fromLastError();
         }
@@ -159,6 +220,36 @@ final class SqlServerConnection implements Connection
         }
 
         return $this->identityColumns[$table] ?? null;
+    }
+
+    /**
+     * Some errors end the whole transaction, e.g. a deadlock or a text that is no number. The driver of Microsoft
+     * then opens another one without a word, and a COMMIT would save only what came after the error.
+     */
+    private function isTransactionOpen(int $transactionId): bool
+    {
+        try {
+            return $this->readTransactionId() === $transactionId;
+        } catch (SqlServerException) {
+            // the connection is lost, and the transaction with it
+            return false;
+        }
+    }
+
+    private function readTransactionId(): int
+    {
+        $statement = sqlsrv_query($this->connection, 'SELECT CURRENT_TRANSACTION_ID()');
+        if ($statement === false) {
+            throw SqlServerException::fromLastError();
+        }
+
+        try {
+            $id = $this->readRows($statement)[0][0] ?? null;
+        } finally {
+            sqlsrv_free_stmt($statement);
+        }
+
+        return is_int($id) ? $id : throw new SqlServerException('SQL Server gave no id of the transaction.');
     }
 
     /**
