@@ -343,7 +343,10 @@ final class RealDatabaseTest extends TestCase
      */
     private function createLogger(Closure $format): AbstractLogger
     {
-        $write = function (string $message, array $context) use ($format): void {
+        $write = function (
+            string $message,
+            array $context
+        ) use ($format): void {
             $this->messages[] = $format($message, $context);
         };
 
@@ -355,8 +358,11 @@ final class RealDatabaseTest extends TestCase
                 private readonly Closure $write
             ) {}
 
-            public function log($level, string|Stringable $message, array $context = []): void
-            {
+            public function log(
+                $level,
+                string|Stringable $message,
+                array $context = []
+            ): void {
                 ($this->write)((string)$message, $context);
             }
         };

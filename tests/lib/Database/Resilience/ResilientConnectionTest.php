@@ -163,8 +163,11 @@ final class ResilientConnectionTest extends TestCase
             /** @var list<array<string, mixed>> */
             public array $contexts = [];
 
-            public function log($level, string|Stringable $message, array $context = []): void
-            {
+            public function log(
+                $level,
+                string|Stringable $message,
+                array $context = []
+            ): void {
                 $this->contexts[] = $context;
             }
         };
