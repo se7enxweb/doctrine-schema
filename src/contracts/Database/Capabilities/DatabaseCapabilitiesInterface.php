@@ -100,6 +100,9 @@ interface DatabaseCapabilitiesInterface
     /**
      * Moves the counters for new ids past the highest id of each table, after rows with fixed ids were inserted.
      *
+     * Only for an import of such rows. The counter is set to the highest id plus 1, also when it stood higher before, so
+     * in a database in use the ids of deleted rows would be given out again. Compare the counters before a call there.
+     *
      * @throws Exception
      */
     public function resetIdCounters(Connection $connection): void;
