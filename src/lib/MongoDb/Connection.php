@@ -37,6 +37,9 @@ use MongoDB\Driver\WriteConcern;
  */
 final class Connection
 {
+    /** The oldest version of MongoDB the tests run on */
+    public const LOWEST_SERVER_VERSION = '5.0';
+
     private const DUPLICATE_KEY = 11000;
     private const WRITE_CONFLICT = 112;
     private const NO_SUCH_TRANSACTION = 251;
@@ -354,6 +357,11 @@ final class Connection
         }
 
         return $this->transactionsSupported;
+    }
+
+    public function getServerVersion(): string
+    {
+        return (string)($this->runOutsideTransaction(['buildInfo' => 1])[0]['version'] ?? '');
     }
 
     /**

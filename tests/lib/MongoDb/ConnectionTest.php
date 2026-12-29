@@ -57,6 +57,14 @@ final class ConnectionTest extends BaseMongoDbTestCase
         self::assertSame([], $this->connection->find('not_there'));
     }
 
+    public function testServerVersion(): void
+    {
+        $version = $this->connection->getServerVersion();
+
+        self::assertMatchesRegularExpression('/^\d+\.\d+/', $version);
+        self::assertTrue(version_compare($version, Connection::LOWEST_SERVER_VERSION, '>='));
+    }
+
     public function testMoreRowsThanOneAnswerOfTheServerHolds(): void
     {
         $documents = [];
