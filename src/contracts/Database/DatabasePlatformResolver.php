@@ -38,6 +38,7 @@ final class DatabasePlatformResolver
             'Doctrine\\DBAL\\Platforms\\SqlitePlatform',
         ],
         DatabasePlatformName::Oracle->value => ['Doctrine\\DBAL\\Platforms\\OraclePlatform'],
+        DatabasePlatformName::SQLServer->value => ['Doctrine\\DBAL\\Platforms\\SQLServerPlatform'],
     ];
 
     private function __construct()

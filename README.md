@@ -166,6 +166,81 @@ The setting is not kept in the file. Exponential on the same database goes on as
 deletes such rows. Switch the check off while a migration changes tables: Doctrine rebuilds a changed table, and SQLite
 then deletes the rows that refer to it.
 
+## SQL Server
+
+The driver for Microsoft SQL Server is **in preparation**: its own tests run on SQL Server 2022, the Platform as a whole
+is not released for it yet. It uses the PHP extension `sqlsrv` and Microsoft's ODBC driver.
+
+### Not tested on SQL Server yet
+
+- The complete test suites of the Platform's core.
+- The helpers for [lost connections, deadlocks and slow statements](#lost-connections-deadlocks-and-slow-statements).
+  Their tests with a real server run on MySQL and PostgreSQL only.
+- The export of a database's tables to a schema file. Its tests run on SQLite and MySQL only.
+- Any version of SQL Server other than 2022.
+- Azure SQL Database and Azure SQL Managed Instance.
+
+### Indexed texts take at most 840 characters
+
+SQL Server cannot index a text without a length, and an index entry takes at most 1,700 bytes. A text that is part of an
+index is therefore an `NVARCHAR(840)`; every other text has no such limit. These fields are concerned:
+
+| Field | What it holds |
+|---|---|
+| `ibexa_url.url` | the address of an external link |
+| `ibexa_url_alias_ml.text`, `ibexa_url_alias_ml.action` | one part of the address of a page, and where it leads |
+| `ibexa_url_alias.source_url`, `ibexa_url_alias.destination_url` | addresses of the older table of aliases |
+| `ibexa_content_tree.path_identification_string`, `ibexa_content_trash.path_identification_string` | the path of a page as a text, with the names of all pages above it |
+| `ibexa_image_file.filepath` | the path of an image |
+| `ibexa_dfs_file.name`, `ibexa_dfs_file.name_trunk` | the path of a file, when files are kept in the database |
+
+In a database shared with Exponential the tables have its names, and Exponential's own tables have the same limit.
+
+A longer text is refused with an error, and nothing of that statement is saved. It is never cut. Check these fields
+before you move an existing database to SQL Server, most of all links to external pages. On MySQL:
+
+```sql
+SELECT id, CHAR_LENGTH(url) FROM ibexa_url WHERE CHAR_LENGTH(url) > 840;
+```
+
+Characters outside of the basic plane of Unicode, such as emojis, count as two.
+
+## Lost connections, deadlocks and slow statements
+
+Three helpers for a connection to any database. All of them are off by default: without the settings below, nothing
+changes, no statement is added and none is repeated.
+
+| Setting | Default | Recommended | What it does |
+|---|---|---|---|
+| `reconnect` | `false` | `true`, after reading the risk below | Opens a lost connection again and repeats the `SELECT` that failed, once. A connection without a statement for 5 seconds is checked with `SELECT 1` before the next one. |
+| `deadlock_retries` | `0` | `3` | How often a single statement is sent again after the database chose it as the victim of a deadlock. The database has taken it back completely, so it is never applied twice. |
+| `deadlock_retry_wait` | `50` | `50` | Milliseconds between two tries. |
+| `slow_query_threshold` | `0` | `1000` while looking for slow statements | Logs statements that take this many milliseconds or more, to the channel `doctrine`. Bound values are left out; texts, numbers and comments in the SQL are replaced. `0` logs none. |
+
+To switch them on:
+
+```yaml
+ibexa_doctrine_schema:
+    connection:
+        reconnect: true
+        deadlock_retries: 3
+        deadlock_retry_wait: 50
+        slow_query_threshold: 1000
+```
+
+**What is never repeated**
+
+- A text with several statements, or one that may have several. MySQL and SQL Server save each of them on its own, so the
+  first ones would run twice.
+- Anything inside a transaction, also one opened with `BEGIN`, `SET autocommit = 0` or
+  `SET IMPLICIT_TRANSACTIONS ON`. The database has taken back what came before, so the error goes to the caller.
+- A write after a lost connection. Nobody can know whether it arrived, so the error goes to the caller.
+
+**The risk of `reconnect`.** The new connection starts empty. What the project had set on the old one is gone: session
+variables and other `SET` commands, temporary tables, and locks taken with `GET_LOCK` or `pg_advisory_lock`. The next
+statement runs without them, and only a notice in the log says that the connection was opened again. Leave `reconnect`
+off when the project relies on any of these outside a transaction.
+
 ## COPYRIGHT
 Copyright (C) 1999-2025 Ibexa AS (formerly eZ Systems AS). All rights reserved.
 

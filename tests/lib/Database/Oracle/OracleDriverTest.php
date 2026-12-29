@@ -291,6 +291,47 @@ final class OracleDriverTest extends TestCase
         self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
     }
 
+    public function testPersistentSessionStartsWithoutAnOpenTransaction(): void
+    {
+        $connection = $this->connectPersistently();
+        $session = $this->getSession($connection);
+        $connection->beginTransaction();
+        $connection->insert('ds_parent', ['name' => 'left open']);
+        $connection->close();
+
+        $connection = $this->connectPersistently();
+        self::assertSame($session, $this->getSession($connection), 'The session is not persistent.');
+        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+
+        // a transaction the driver knows nothing about
+        $native = $connection->getNativeConnection();
+        self::assertIsResource($native);
+        $statement = oci_parse($native, "INSERT INTO ds_parent (name, action) VALUES ('left open', 'a')");
+        self::assertIsResource($statement);
+        self::assertTrue(oci_execute($statement, OCI_NO_AUTO_COMMIT));
+        oci_free_statement($statement);
+        unset($native, $statement);
+        $connection->close();
+
+        $connection = $this->connectPersistently();
+        self::assertSame($session, $this->getSession($connection));
+        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+    }
+
+    public function testTwoPersistentConnectionsDoNotShareATransaction(): void
+    {
+        $first = $this->connectPersistently();
+        $first->beginTransaction();
+        $first->insert('ds_parent', ['name' => 'first']);
+
+        $second = $this->connectPersistently();
+        self::assertNotSame($this->getSession($first), $this->getSession($second));
+        self::assertSame(0, $second->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+
+        $first->commit();
+        self::assertSame(1, $second->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+    }
+
     public function testUniqueConstraint(): void
     {
         $connection = $this->getConnection();
@@ -353,11 +394,29 @@ final class OracleDriverTest extends TestCase
         return self::$connection;
     }
 
-    private function connect(string $url): Connection
+    private function getSession(Connection $connection): string
     {
+        $session = $connection->fetchOne("SELECT SYS_CONTEXT('USERENV', 'SESSIONID') FROM DUAL");
+        self::assertIsScalar($session);
+
+        return (string)$session;
+    }
+
+    private function connectPersistently(): Connection
+    {
+        return $this->connect((string)getenv('ORACLE_DATABASE_URL'), ['persistent' => true]);
+    }
+
+    /**
+     * @param array{persistent?: bool} $parameters
+     */
+    private function connect(
+        string $url,
+        array $parameters = []
+    ): Connection {
         $configuration = new Configuration();
         (new OracleDbPlatform())->configure($configuration);
 
-        return DriverManager::getConnection((new DsnParser(['oci8' => 'oci8']))->parse($url), $configuration);
+        return DriverManager::getConnection((new DsnParser(['oci8' => 'oci8']))->parse($url) + $parameters, $configuration);
     }
 }
