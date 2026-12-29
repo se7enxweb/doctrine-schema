@@ -22,9 +22,11 @@ tables:
             sort: { type: float, nullable: true, options: { default: '0' } }
             text: { type: text, nullable: true }
     my_message:
+        indexes:
+            my_message_id: { fields: [id] }
         id:
             id: { type: bigint, nullable: false, options: { autoincrement: true } }
         fields:
             content_id: { type: integer, nullable: true }
         foreignKeys:
-            my_message_content: { fields: [content_id], foreignTable: my_content, foreignFields: [id], options: { onDelete: CASCADE } }
+            my_message_content: { fields: [content_id], foreignTable: my_content, foreignFields: [id], options: { onDelete: CASCADE, onUpdate: CASCADE } }

@@ -24,7 +24,6 @@ use Ibexa\Tests\DoctrineSchema\Database\TestDatabaseConfigurationException;
 use Ibexa\Tests\DoctrineSchema\Database\TestDatabaseFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Yaml\Yaml;
 
 class SchemaExporterTest extends TestCase
 {
@@ -149,7 +148,7 @@ class SchemaExporterTest extends TestCase
     }
 
     /**
-     * Every type the repository uses: a schema file, the tables made of it, and the file made of the tables.
+     * Every type the repository uses: the tables made of a schema file match it, and so do the tables of their export.
      */
     #[DataProvider('providerForTestExportOfAnImportedSchema')]
     public function testExportOfAnImportedSchema(AbstractPlatform $databasePlatform): void
@@ -160,14 +159,26 @@ class SchemaExporterTest extends TestCase
             self::markTestSkipped($e->getMessage());
         }
 
-        $schema = (new SchemaImporter())->importFromFile(__DIR__ . '/_fixtures/roundtrip/schema.yaml');
-        foreach ($schema->toSql($connection->getDatabasePlatform()) as $statement) {
+        $platform = $connection->getDatabasePlatform();
+        $importer = new SchemaImporter();
+        $schema = $importer->importFromFile(__DIR__ . '/_fixtures/roundtrip/schema.yaml');
+        $statements = $schema->toSql($platform);
+        foreach ($statements as $statement) {
             $connection->executeStatement($statement);
         }
 
+        $schemaManager = $connection->createSchemaManager();
+        $tables = $schemaManager->introspectSchema();
         self::assertSame(
-            Yaml::parseFile(__DIR__ . '/_fixtures/roundtrip/schema.yaml'),
-            Yaml::parse($this->exporter->export($connection->createSchemaManager()->introspectSchema()))
+            [],
+            $platform->getAlterSchemaSQL($schemaManager->createComparator()->compareSchemas($tables, $schema)),
+            'The tables differ from the schema they were made of.'
+        );
+
+        // in the order of the schema file or in the one of the database
+        self::assertEqualsCanonicalizing(
+            $statements,
+            $importer->importFromSource($this->exporter->export($tables))->toSql($platform)
         );
     }
 
