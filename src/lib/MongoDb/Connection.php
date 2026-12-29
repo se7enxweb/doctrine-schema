@@ -392,7 +392,8 @@ final class Connection
     }
 
     /**
-     * Tells two transactions of this connection apart, for what is kept in memory until one ends.
+     * Tells two transactions of this connection apart, for what is kept in memory until one ends. The number changes
+     * too when updateWhenFree() starts the active transaction again.
      *
      * @return int|null null when none is active
      */
@@ -417,7 +418,6 @@ final class Connection
             }
 
             $this->session = $session;
-            ++$this->transactionNumber;
         }
 
         ++$this->transactionLevel;
@@ -432,6 +432,7 @@ final class Connection
                 'readPreference' => $this->getPrimary(),
             ]
         );
+        ++$this->transactionNumber;
         $this->transactionStart = microtime(true);
         $this->rollbackOnly = false;
         $this->hasWritten = false;
@@ -442,6 +443,8 @@ final class Connection
      *
      * MongoDB refuses it at once. While the active transaction has written nothing, it can start again without a loss,
      * and it then reads what the other one stored. After a write, the refusal comes out as with every update.
+     *
+     * So whatever the caller read in this transaction before has to be read again afterwards.
      *
      * @param array<string, mixed> $filter
      * @param array<int|string, mixed> $update

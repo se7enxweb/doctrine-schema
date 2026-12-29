@@ -305,6 +305,7 @@ final class ConnectionTest extends BaseMongoDbTestCase
         }
         $this->connection->beginTransaction();
         self::assertSame('Standard', $this->connection->findOne('ezsection', ['id' => 1])['name'] ?? null);
+        $number = $this->connection->getTransactionNumber();
         self::assertSame(
             1,
             $this->connection->updateWhenFree('ezsection', ['id' => 1], ['$set' => ['identifier' => 'parent']])
@@ -312,6 +313,11 @@ final class ConnectionTest extends BaseMongoDbTestCase
         self::assertSame(
             ['id' => 1, 'name' => 'Child', 'identifier' => 'parent'],
             $this->connection->findOne('ezsection', ['id' => 1])
+        );
+        self::assertGreaterThan(
+            $number,
+            $this->connection->getTransactionNumber(),
+            'What was kept from before the wait is old'
         );
         $this->connection->commit();
         pcntl_waitpid($processId, $status);
@@ -368,6 +374,28 @@ final class ConnectionTest extends BaseMongoDbTestCase
 
         $this->connection->commit();
         self::assertSame(3, $this->connection->count('ezsection'));
+    }
+
+    /**
+     * The end of a PHP process closes connections and sessions. Those of the parent have to stay open.
+     */
+    public function testTheTransactionOutlivesAForkedProcessThatEndsNormally(): void
+    {
+        if (!function_exists('pcntl_fork')) {
+            self::markTestSkipped('Needs the PHP extension pcntl');
+        }
+        $process = proc_open(
+            [PHP_BINARY, __DIR__ . '/_fixtures/fork_in_transaction.php', $this->url],
+            [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+            $pipes
+        );
+        self::assertIsResource($process);
+        $output = (string)stream_get_contents($pipes[1]);
+        self::assertSame(0, proc_close($process), $output);
+
+        self::assertSame("child: 3 documents, wrote one\nparent: committed\n", $output);
+        self::assertSame(1, $this->connection->count('ezsection', ['id' => 4]), 'Written by the parent');
+        self::assertSame(1, $this->connection->count('ezsection', ['id' => 5]), 'Written by the child');
     }
 
     private function readsTheSameEveryTime(int $id): bool
