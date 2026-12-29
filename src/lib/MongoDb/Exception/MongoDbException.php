@@ -12,5 +12,8 @@ use RuntimeException;
 
 /**
  * An operation on the MongoDB database failed.
+ *
+ * What an SQL database reports as an error too is also an exception of Doctrine DBAL, so callers treat it alike. A
+ * conflict of two transactions and a server without transactions are not: callers try again, or show the message.
  */
 class MongoDbException extends RuntimeException {}

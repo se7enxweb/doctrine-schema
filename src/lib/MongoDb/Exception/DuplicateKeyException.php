@@ -8,7 +8,9 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\MongoDb\Exception;
 
+use Doctrine\DBAL\Exception as DBALException;
+
 /**
  * A document with the same key exists already.
  */
-final class DuplicateKeyException extends MongoDbException {}
+final class DuplicateKeyException extends MongoDbException implements DBALException {}

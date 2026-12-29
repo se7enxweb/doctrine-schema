@@ -12,6 +12,7 @@ use Ibexa\DoctrineSchema\MongoDb\Connection;
 use Ibexa\DoctrineSchema\MongoDb\ConnectionSettings;
 use Ibexa\DoctrineSchema\MongoDb\Exception\DuplicateKeyException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\MongoDbException;
+use Ibexa\DoctrineSchema\MongoDb\Exception\OperationFailedException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionConflictException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionsNotSupportedException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionTooLongException;
@@ -402,6 +403,12 @@ final class ConnectionTest extends BaseMongoDbTestCase
         }
 
         return true;
+    }
+
+    public function testRefusedCommandIsAnErrorOfTheDatabase(): void
+    {
+        $this->expectException(OperationFailedException::class);
+        $this->connection->runOutsideTransaction(['noSuchCommand' => 1]);
     }
 
     private function assertCommitIsRefused(): void
