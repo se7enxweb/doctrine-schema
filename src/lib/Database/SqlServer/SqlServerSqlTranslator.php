@@ -141,6 +141,9 @@ final class SqlServerSqlTranslator
             }
         }
 
+        // a "*" selects the column without its name in the statement
+        $columnNames += array_flip($renamed);
+
         $insert = $isInsert ? $this->readInsert($parts) : null;
 
         return new SqlServerSql(array_column($parts, 1), $insert, $isInsert, $columnNames);
@@ -176,17 +179,13 @@ final class SqlServerSqlTranslator
         array &$columnNames
     ): string {
         $written = trim($text, '"`[]');
-        $name = $renamed[strtolower($written)] ?? $written;
-        if ($isAlias) {
-            // the result has the alias, whatever the column is called
-            if (in_array($written, $renamed, true)) {
-                $columnNames[$written] = $written;
-            }
-
-            return $text;
+        if (in_array($written, $renamed, true)) {
+            // an alias, or the name in the database itself: the result has it too
+            $columnNames[$written] = $written;
         }
 
-        if ($name === $written) {
+        $name = $isAlias ? null : $renamed[strtolower($written)] ?? null;
+        if ($name === null) {
             return $text;
         }
 

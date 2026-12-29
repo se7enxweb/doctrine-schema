@@ -271,6 +271,10 @@ final class OracleSqlTranslatorTest extends TestCase
         $sql = (new OracleSqlTranslator())->translate('SELECT size FROM ezdbfile');
 
         self::assertSame('size', $sql->columnNames['FILESIZE']);
+
+        $sql = (new OracleSqlTranslator())->translate('SELECT * FROM ezdfsfile');
+
+        self::assertSame('size', $sql->columnNames['FILESIZE']);
     }
 
     public function testInsertTable(): void

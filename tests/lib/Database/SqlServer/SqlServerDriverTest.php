@@ -183,6 +183,10 @@ final class SqlServerDriverTest extends TestCase
                 ['name_hash' => 'a', 'size' => 34],
                 $connection->fetchAssociative('SELECT e.name_hash, e.size FROM ezdfsfile e WHERE e.size > 20')
             );
+            self::assertEquals(
+                ['name_hash' => 'a', 'size' => 34],
+                $connection->fetchAssociative('SELECT * FROM ezdfsfile')
+            );
             self::assertEquals(['total' => 34], $connection->fetchAssociative('SELECT SUM(size) AS total FROM ezdfsfile'));
         } finally {
             $connection->executeStatement('DROP TABLE ezdfsfile');

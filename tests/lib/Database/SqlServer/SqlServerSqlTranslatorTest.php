@@ -86,6 +86,8 @@ final class SqlServerSqlTranslatorTest extends TestCase
     public static function provideRenamedColumns(): iterable
     {
         yield 'column' => ['SELECT e.size, e.mtime FROM ezdfsfile e', ['filesize' => 'size']];
+        yield 'every column' => ['SELECT * FROM ezdfsfile', ['filesize' => 'size']];
+        yield 'name in the database' => ['SELECT filesize FROM ezdfsfile', ['filesize' => 'filesize']];
         yield 'alias' => ['SELECT e.size AS total FROM ezdfsfile e', ['filesize' => 'size']];
         yield 'alias with the name in the database' => [
             'SELECT e.size AS filesize FROM ezdfsfile e WHERE e.size > 1',
