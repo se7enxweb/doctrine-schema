@@ -177,11 +177,15 @@ class SchemaExporterTest extends TestCase
             'The tables differ from the schema they were made of.'
         );
 
+        $exported = $importer->importFromSource($this->exporter->export($tables))->toSql($platform);
+        if ($databasePlatform instanceof OracleDbPlatform) {
+            // Oracle does not keep the case of a name: IDX_3C449C5384A0A3ED comes back in lower case
+            $statements = array_map('strtolower', $statements);
+            $exported = array_map('strtolower', $exported);
+        }
+
         // in the order of the schema file or in the one of the database
-        self::assertEqualsCanonicalizing(
-            $statements,
-            $importer->importFromSource($this->exporter->export($tables))->toSql($platform)
-        );
+        self::assertEqualsCanonicalizing($statements, $exported);
     }
 
     /**
