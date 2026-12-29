@@ -15,6 +15,13 @@ use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformName;
 
 final class SqlServerCapabilities extends AbstractDatabaseCapabilities
 {
+    /**
+     * The table of the file cluster has the names of the one on Oracle.
+     */
+    public const array EXPONENTIAL_COLUMN_NAMES = [
+        'ezdfsfile' => ['size' => 'filesize'],
+    ];
+
     public function getName(): DatabasePlatformName
     {
         return DatabasePlatformName::SQLServer;
@@ -28,6 +35,11 @@ final class SqlServerCapabilities extends AbstractDatabaseCapabilities
     public function getSqlLexicalRules(): SqlLexicalRules
     {
         return new SqlLexicalRules(identifierQuotes: ['"' => '"', '[' => ']'], nestedComments: true);
+    }
+
+    public function getExponentialColumnNames(): array
+    {
+        return self::EXPONENTIAL_COLUMN_NAMES;
     }
 
     public function getRandomExpression(?int $seed): string

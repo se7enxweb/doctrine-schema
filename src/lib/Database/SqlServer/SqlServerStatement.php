@@ -114,7 +114,7 @@ final class SqlServerStatement implements Statement
             $parameters[] = $this->createParameter($value, $type);
         }
 
-        return $this->connection->execute($sql, $parameters, $this->sql->isInsert);
+        return $this->connection->execute($sql, $parameters, $this->sql->isInsert, $this->sql->columnNames);
     }
 
     private function createLiteral(

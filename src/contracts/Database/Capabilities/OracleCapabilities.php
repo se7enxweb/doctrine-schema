@@ -23,6 +23,7 @@ final class OracleCapabilities extends AbstractDatabaseCapabilities
         'ezenumobjectvalue' => ['contentobject_attribute_version' => 'contentobject_attr_version'],
         'ezurl_object_link' => ['contentobject_attribute_version' => 'contentobject_attr_version'],
         'ezdbfile' => ['size' => 'filesize'],
+        'ezdfsfile' => ['size' => 'filesize'],
     ];
 
     public function getName(): DatabasePlatformName

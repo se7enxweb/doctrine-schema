@@ -40,6 +40,17 @@ final class SqlServerSqlTranslatorTest extends TestCase
             [1, 2],
         ];
         yield 'truth values' => ['SELECT id FROM t WHERE a = true', 'SELECT id FROM t WHERE a = 1', []];
+        yield 'column names of Exponential' => [
+            'UPDATE ezdfsfile SET size = :size WHERE name_hash = :hash',
+            'UPDATE ezdfsfile SET filesize = ? WHERE name_hash = ?',
+            ['size', 'hash'],
+        ];
+        yield 'column names of Exponential in an INSERT' => [
+            'INSERT INTO ezdfsfile (name, "size") VALUES (?, ?)',
+            'INSERT INTO ezdfsfile (name, filesize) VALUES (?, ?)',
+            [1, 2],
+        ];
+        yield 'the same column elsewhere' => ['SELECT size FROM t', 'SELECT size FROM t', []];
         yield 'names in brackets' => ['SELECT [a?b] FROM [t]', 'SELECT [a?b] FROM [t]', []];
     }
 
@@ -56,6 +67,31 @@ final class SqlServerSqlTranslatorTest extends TestCase
 
         self::assertSame($expected, $this->render($translated->parts));
         self::assertSame($keys, $translated->getParameterKeys());
+    }
+
+    /**
+     * @param array<string, string> $expected
+     */
+    #[DataProvider('provideRenamedColumns')]
+    public function testRenamedColumnKeepsItsNameInTheResult(
+        string $sql,
+        array $expected
+    ): void {
+        self::assertSame($expected, (new SqlServerSqlTranslator())->translate($sql)->columnNames);
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, string>}>
+     */
+    public static function provideRenamedColumns(): iterable
+    {
+        yield 'column' => ['SELECT e.size, e.mtime FROM ezdfsfile e', ['filesize' => 'size']];
+        yield 'alias' => ['SELECT e.size AS total FROM ezdfsfile e', ['filesize' => 'size']];
+        yield 'alias with the name in the database' => [
+            'SELECT e.size AS filesize FROM ezdfsfile e WHERE e.size > 1',
+            ['filesize' => 'filesize'],
+        ];
+        yield 'another table' => ['SELECT size FROM t', []];
     }
 
     public function testInsertWithoutTheIdentityColumn(): void
