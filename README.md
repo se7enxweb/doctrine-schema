@@ -177,7 +177,8 @@ is not released for it yet. It uses the PHP extension `sqlsrv` and Microsoft's O
 - The helpers for [lost connections, deadlocks and slow statements](#lost-connections-deadlocks-and-slow-statements).
   Their tests with a real server run on MySQL and PostgreSQL only.
 - The export of a database's tables to a schema file. Its tests run on SQLite and MySQL only.
-- Versions other than SQL Server 2022, Azure SQL Database and Azure SQL Managed Instance.
+- Any version of SQL Server other than 2022.
+- Azure SQL Database and Azure SQL Managed Instance.
 
 ### Indexed texts take at most 840 characters
 
