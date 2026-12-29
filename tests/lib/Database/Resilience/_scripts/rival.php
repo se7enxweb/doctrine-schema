@@ -9,35 +9,43 @@ declare(strict_types=1);
 /*
  * The other side of a deadlock. It holds row 2, waits until the test holds row 1 and then asks for row 1.
  *
- * It changes many more rows than the test, and starts to wait later: so MySQL and PostgreSQL both end the test's
- * statement, not this one. The address of the database is in TEST_DATABASE_URL.
+ * It changes many more rows than the test, and starts to wait later: so every database ends the test's statement, not
+ * this one. The address of the database is in the environment, see TestServer.
  */
 
-use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
-use Doctrine\DBAL\Tools\DsnParser;
+use Ibexa\Tests\DoctrineSchema\Database\Resilience\TestServer;
 
 require __DIR__ . '/../../../../../vendor/autoload.php';
 
-$parser = new DsnParser(['mysql' => 'pdo_mysql', 'postgresql' => 'pdo_pgsql']);
-$parameters = $parser->parse((string)getenv('TEST_DATABASE_URL'));
-$rival = DriverManager::getConnection($parameters);
-$probe = DriverManager::getConnection($parameters);
+$server = TestServer::find() ?? exit(2);
+$rival = $server->connect();
+$probe = $server->connect();
+$isRowOneHeld = match ($server->kind) {
+    TestServer::MYSQL, TestServer::POSTGRESQL => static function () use ($probe): bool {
+        try {
+            $probe->fetchOne('SELECT id FROM resilience WHERE id = 1 FOR UPDATE NOWAIT');
+        } catch (DriverException) {
+            return true;
+        }
+
+        return false;
+    },
+    // the test waits for row 2, so it has row 1
+    default => static fn (): bool => $server->countWaitingSessions() > 0,
+};
 
 $rival->beginTransaction();
 $rival->executeStatement('UPDATE resilience SET total = total + 10 WHERE id >= 2');
 echo "ready\n";
 
-$isRowOneHeld = false;
-for ($i = 0; $i < 2000 && !$isRowOneHeld; ++$i) {
-    try {
-        $probe->fetchOne('SELECT id FROM resilience WHERE id = 1 FOR UPDATE NOWAIT');
-        usleep(5000);
-    } catch (DriverException) {
-        $isRowOneHeld = true;
-    }
+$isHeld = false;
+$end = microtime(true) + 20;
+while (!$isHeld && microtime(true) < $end) {
+    $isHeld = $isRowOneHeld();
+    usleep(5000);
 }
-if (!$isRowOneHeld) {
+if (!$isHeld) {
     fwrite(STDERR, 'The test never asked for row 1.');
     exit(1);
 }
