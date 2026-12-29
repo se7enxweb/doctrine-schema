@@ -61,6 +61,10 @@ class DoctrineSchemaExtension extends Extension
             );
         }
 
+        foreach ($config['connection'] as $name => $value) {
+            $container->setParameter('ibexa.database.connection.' . $name, $value);
+        }
+
         $this->registerSqliteDriver($config['sqlite'], $container);
     }
 
