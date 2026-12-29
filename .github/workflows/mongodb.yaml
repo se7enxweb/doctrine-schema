@@ -29,7 +29,7 @@ jobs:
             COMPOSER_ROOT_VERSION: 6.0.x-dev
             MONGODB_URL: mongodb://127.0.0.1:27017
             MONGODB_STANDALONE_URL: mongodb://127.0.0.1:27018
-            EXPONENTIAL_SCHEMA: ${{ github.workspace }}/var/db_schema.dba
+            EXPONENTIAL_SCHEMA: ${{ github.workspace }}/var/exponential/share/db_schema.dba
         steps:
             -   uses: actions/checkout@v7
 
@@ -61,11 +61,14 @@ jobs:
                 run: |
                     php --ri mongodb
 
-            -   name: Get the tables of Exponential
-                run: >-
-                    curl --fail --silent --show-error --location --retry 5 --retry-all-errors --create-dirs
-                    --output "$EXPONENTIAL_SCHEMA"
-                    https://raw.githubusercontent.com/se7enxweb/exponential/main/share/db_schema.dba
+            -   name: Get the tables of Exponential and the class that makes their indexes
+                run: |
+                    classes=lib/ezdbschema/classes
+                    for file in share/db_schema.dba $classes/ezdbschemainterface.php $classes/expmongoschema.php; do
+                        curl --fail --silent --show-error --location --retry 5 --retry-all-errors --create-dirs \
+                            --output "var/exponential/$file" \
+                            "https://raw.githubusercontent.com/se7enxweb/exponential/main/$file"
+                    done
 
             -   name: Run the MongoDB tests
                 run: vendor/bin/phpunit -c phpunit.xml --fail-on-skipped tests/lib/MongoDb
