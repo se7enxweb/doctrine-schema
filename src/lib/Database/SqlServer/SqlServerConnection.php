@@ -19,7 +19,7 @@ final class SqlServerConnection implements Connection
     /** The extension gives this type back as a text. */
     private const int TYPE_BIGINT = -5;
 
-    private int|string|null $lastInsertId = null;
+    private ?int $lastInsertId = null;
 
     /** @var array<string, string|null> identity column per table */
     private array $identityColumns = [];
@@ -49,7 +49,7 @@ final class SqlServerConnection implements Connection
 
     public function quote(string $value): string
     {
-        return "'" . str_replace("'", "''", $value) . "'";
+        return SqlServerLiteral::fromText($value);
     }
 
     public function exec(string $sql): int
@@ -57,7 +57,7 @@ final class SqlServerConnection implements Connection
         return $this->prepare($sql)->execute()->rowCount();
     }
 
-    public function lastInsertId(): int|string
+    public function lastInsertId(): int
     {
         return $this->lastInsertId ?? throw NoIdentityValue::new();
     }
@@ -71,6 +71,8 @@ final class SqlServerConnection implements Connection
         bool $isInsert
     ): SqlServerResult {
         if ($isInsert) {
+            // the id of an earlier INSERT is never the id of this one
+            $this->lastInsertId = null;
             // in the same batch, so that a trigger or another connection cannot come between
             $sql .= '; SELECT CAST(SCOPE_IDENTITY() AS BIGINT)';
         }
@@ -85,7 +87,7 @@ final class SqlServerConnection implements Connection
             if ($isInsert) {
                 $this->readNextResult($statement);
                 $id = $this->readRows($statement)[0][0] ?? null;
-                $this->lastInsertId = is_int($id) ? $id : $this->lastInsertId;
+                $this->lastInsertId = is_int($id) ? $id : null;
 
                 return new SqlServerResult([], [], $rowCount);
             }

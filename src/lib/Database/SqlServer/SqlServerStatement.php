@@ -53,10 +53,19 @@ final class SqlServerStatement implements Statement
 
         $this->connection->query(sprintf('SET IDENTITY_INSERT %s ON', $insert->table));
         try {
-            return $this->run($this->sql->parts);
-        } finally {
-            $this->connection->query(sprintf('SET IDENTITY_INSERT %s OFF', $insert->table));
+            $result = $this->run($this->sql->parts);
+        } catch (SqlServerException $exception) {
+            try {
+                $this->connection->query(sprintf('SET IDENTITY_INSERT %s OFF', $insert->table));
+            } catch (SqlServerException) {
+                // the caller has to see why the INSERT failed
+            }
+
+            throw $exception;
         }
+        $this->connection->query(sprintf('SET IDENTITY_INSERT %s OFF', $insert->table));
+
+        return $result;
     }
 
     /**
@@ -117,8 +126,7 @@ final class SqlServerStatement implements Statement
             // two minus signs in a row would start a comment
             is_int($value) => $value < 0 ? sprintf('(%d)', $value) : (string)$value,
             $type === ParameterType::LARGE_OBJECT, $type === ParameterType::BINARY => '0x' . bin2hex($value),
-            // the quote is the only character with a meaning in a text of SQL Server
-            default => "N'" . str_replace("'", "''", $value) . "'",
+            default => SqlServerLiteral::fromText($value),
         };
     }
 

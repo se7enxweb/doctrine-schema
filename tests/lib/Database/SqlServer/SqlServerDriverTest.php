@@ -13,6 +13,7 @@ use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DatabaseObjectNotFoundException;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Tools\DsnParser;
@@ -22,6 +23,7 @@ use Ibexa\DoctrineSchema\Database\DbPlatform\SqlServerDbPlatform;
 use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerDriver;
 use Ibexa\DoctrineSchema\Importer\SchemaImporter;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 
@@ -49,6 +51,7 @@ final class SqlServerDriverTest extends TestCase
                     ds_parent_action: { fields: [action] }
                     ds_parent_id: { fields: [id] }
                     ds_parent_size: { fields: [size, name] }
+                    ds_parent_widest: { fields: [action, size, parent_id] }
                 uniqueConstraints:
                     ds_parent_name: { fields: [name] }
             ds_child:
@@ -260,6 +263,102 @@ final class SqlServerDriverTest extends TestCase
             2,
             $connection->fetchOne('SELECT COUNT(*) FROM ds_parent GROUP BY data HAVING COUNT(*) > 1')
         );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideTextsWithABackslashBeforeALineBreak(): iterable
+    {
+        yield 'LF' => ["a\\\nb"];
+        yield 'CRLF' => ["a\\\r\nb"];
+        yield 'several' => ["it's\\\\\n\\\n\\\r\n\\\n\u{e4}\\"];
+        yield 'long' => [str_repeat('x', 3000) . "\\\n" . str_repeat('y', 3000) . "\\\r\n" . str_repeat('z', 9000)];
+    }
+
+    #[DataProvider('provideTextsWithABackslashBeforeALineBreak')]
+    public function testBackslashBeforeALineBreakIsKept(string $text): void
+    {
+        $connection = $this->getConnection();
+        $written = "'" . str_replace("'", "''", $text) . "'";
+
+        // what the server makes of it without the driver
+        $native = $connection->getNativeConnection();
+        self::assertIsResource($native);
+        $statement = sqlsrv_query($native, 'SELECT N' . $written);
+        self::assertIsResource($statement);
+        self::assertTrue(sqlsrv_fetch($statement));
+        self::assertNotSame($text, sqlsrv_get_field($statement, 0));
+        sqlsrv_free_stmt($statement);
+
+        self::assertSame($text, $connection->fetchOne('SELECT ' . $connection->quote($text)));
+        self::assertSame($text, $connection->fetchOne('SELECT ' . $written));
+        self::assertSame($text, $connection->fetchOne('SELECT ?', [$text]));
+
+        $connection->executeStatement(sprintf("INSERT INTO ds_parent (name, data) VALUES ('a', %s)", $connection->quote($text)));
+        self::assertSame('a', $connection->fetchOne('SELECT name FROM ds_parent WHERE data = ?', [$text]));
+
+        // the first values of a list too long for parameters are written into the statement
+        self::assertSame(
+            ['a'],
+            $connection->fetchFirstColumn(
+                'SELECT name FROM ds_parent WHERE data IN (?)',
+                [[$text, ...array_map(strval(...), range(1, 2500))]],
+                [ArrayParameterType::STRING]
+            )
+        );
+    }
+
+    public function testIdOfAnEarlierInsertIsNotTheIdOfTheLast(): void
+    {
+        $connection = $this->getConnection();
+        foreach (["INSERT INTO ds_child (parent_id, lang) VALUES (1, 'a')", 'INSERT INTO ds_child (parent_id, lang) VALUES (?, ?)'] as $sql) {
+            $connection->executeStatement('DELETE FROM ds_parent');
+            $connection->insert('ds_parent', ['id' => 1, 'name' => 'parent']);
+            self::assertSame(1, $connection->lastInsertId());
+            $connection->executeStatement($sql, str_contains($sql, '?') ? [1, 'b'] : []);
+
+            try {
+                $connection->lastInsertId();
+                self::fail('The table has no identity column.');
+            } catch (DriverException) {
+                self::assertSame(1, $connection->fetchOne('SELECT COUNT(*) FROM ds_child'));
+            }
+        }
+    }
+
+    public function testErrorOfAnInsertWithAFixedIdReachesTheCaller(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['id' => 5, 'name' => 'a']);
+        try {
+            $connection->insert('ds_parent', ['id' => 5, 'name' => 'b']);
+            self::fail('The id exists already.');
+        } catch (UniqueConstraintViolationException) {
+            $connection->insert('ds_parent', ['name' => 'c']);
+            self::assertSame(6, $connection->lastInsertId());
+        }
+
+        // without the table, switching IDENTITY_INSERT off fails as well
+        $this->expectException(DriverException::class);
+        $this->expectExceptionMessageMatches('/the first error/');
+        $connection->executeStatement(
+            "INSERT INTO ds_parent (id, name) VALUES (7, 'd');"
+            . " DROP TABLE ds_child; DROP TABLE ds_parent; RAISERROR('the first error', 16, 1)"
+        );
+    }
+
+    public function testLongestIndexedTexts(): void
+    {
+        $connection = $this->getConnection();
+        $action = str_repeat("\u{4e2d}", 840);
+        $row = ['name' => str_repeat("\u{e4}", 100), 'size' => PHP_INT_MAX, 'action' => $action, 'parent_id' => 2147483647];
+        $connection->insert('ds_parent', $row);
+        self::assertSame($action, $connection->fetchOne('SELECT action FROM ds_parent WHERE action = ?', [$action]));
+
+        // a longer one is an error, never a shorter text
+        $this->expectException(DriverException::class);
+        $connection->insert('ds_parent', ['name' => 'b', 'action' => $action . 'x']);
     }
 
     public function testForeignKeyChecksAndEmptyTables(): void

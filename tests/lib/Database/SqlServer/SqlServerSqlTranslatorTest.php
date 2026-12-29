@@ -28,6 +28,11 @@ final class SqlServerSqlTranslatorTest extends TestCase
             ['a', 'b', 'a'],
         ];
         yield 'Unicode text' => ["SELECT id FROM t WHERE a = 'ä' AND b = 'b'", "SELECT id FROM t WHERE a = N'ä' AND b = 'b'", []];
+        yield 'backslash at the end of a line' => [
+            "SELECT id FROM t WHERE a = 'b\\\nc' AND d = 'e\\f'",
+            "SELECT id FROM t WHERE a = (CAST(N'' AS NVARCHAR(MAX)) + N'b\\' + N'\nc') AND d = 'e\\f'",
+            [],
+        ];
         yield 'reserved column name' => ['SELECT t.key FROM t', 'SELECT t.[key] FROM t', []];
         yield 'reserved column in an INSERT' => [
             'INSERT INTO t (id, group) VALUES (?, ?)',

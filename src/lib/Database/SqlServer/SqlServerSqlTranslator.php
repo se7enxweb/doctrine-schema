@@ -14,7 +14,7 @@ use Ibexa\DoctrineSchema\Database\Sql\SqlTokenizer;
  * Turns the SQL the repository writes for every database into SQL SQL Server takes.
  *
  * - Named parameters become positional ones, the extension knows no others.
- * - A text with characters outside of ASCII is marked as Unicode.
+ * - A text with characters outside of ASCII is marked as Unicode, and keeps a backslash at the end of a line.
  * - Reserved words are quoted where they are names; TRUE and FALSE are 1 and 0.
  *
  * @internal
@@ -102,7 +102,10 @@ final class SqlServerSqlTranslator
                     $parts[] = [$type, new SqlServerParameter(++$positionals)];
                     break;
                 case 'text':
-                    $parts[] = [$type, preg_match('/^\'.*[\x80-\xff]/s', $text) === 1 ? 'N' . $text : $text];
+                    $parts[] = [
+                        $type,
+                        SqlServerLiteral::keepLineBreaks(preg_match('/^\'.*[\x80-\xff]/s', $text) === 1 ? 'N' . $text : $text),
+                    ];
                     break;
                 case 'quoted':
                     $parts[] = [$type, $text[0] === '`' ? '"' . substr($text, 1, -1) . '"' : $text];
