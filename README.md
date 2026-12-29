@@ -166,6 +166,17 @@ The setting is not kept in the file. Exponential on the same database goes on as
 deletes such rows. Switch the check off while a migration changes tables: Doctrine rebuilds a changed table, and SQLite
 then deletes the rows that refer to it.
 
+## What an export from Oracle or SQL Server cannot tell
+
+These databases have no type of their own for everything a schema file can say. The tables made of the exported file are
+the same as those in the database.
+
+- A column of the type `json` is exported as `text`.
+- A text of exactly 840 characters on SQL Server, or of exactly 3,000 bytes on Oracle, is exported as `text`. That is how
+  the long texts of an index are made there. Give a column of your own another length.
+- A foreign key has no `onUpdate`, and on Oracle a second index on the same columns is missing: neither is created.
+- On Oracle, the ids that Exponential fills with a trigger and a sequence are exported without `autoincrement`.
+
 ## Oracle
 
 The driver for Oracle Database is **in preparation**: its own tests run on Oracle 18c XE and Oracle 23ai Free, the
@@ -180,7 +191,6 @@ DATABASE_URL=oci8://user:password@host:1521/SERVICE
 ### Not tested on Oracle yet
 
 - The complete test suites of the Platform's core.
-- The export of a database's tables to a schema file. Its tests run on SQLite and MySQL only.
 - Oracle 19c and 21c themselves. The tests run on the version before and on a newer one.
 - Autonomous Database, Real Application Clusters and Data Guard.
 
@@ -197,7 +207,6 @@ is not released for it yet. It uses the PHP extension `sqlsrv` and Microsoft's O
 ### Not tested on SQL Server yet
 
 - The complete test suites of the Platform's core.
-- The export of a database's tables to a schema file. Its tests run on SQLite and MySQL only.
 - Any version of SQL Server other than 2022.
 - Azure SQL Database and Azure SQL Managed Instance.
 

@@ -16,6 +16,7 @@ use Doctrine\DBAL\Platforms\OraclePlatform;
 use Doctrine\DBAL\Schema\Identifier;
 use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\Name\UnquotedIdentifierFolding;
+use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Types\JsonType;
 use Doctrine\DBAL\Types\TextType;
 use Doctrine\DBAL\Types\Type;
@@ -47,6 +48,19 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
     public function createSchemaManager(Connection $connection): OracleSchemaManager
     {
         return new OracleSchemaManager($connection, $this);
+    }
+
+    /**
+     * The indexes that are not created, as Oracle refuses a second one on the same columns (ORA-01408).
+     *
+     * @return list<Index>
+     */
+    public static function getRepeatedIndexes(Table $table): array
+    {
+        return self::findRepeatedIndexes(
+            array_filter($table->getIndexes(), static fn (Index $index): bool => !$index->isPrimary()),
+            self::normalizeNames($table->getPrimaryKey()?->getColumns() ?? [])
+        );
     }
 
     public function getDriverName(): string
@@ -115,17 +129,21 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
     ): array {
         /** @var array<Index> $indexes */
         $indexes = $options['indexes'] ?? [];
-        $primaryKey = $this->normalizeNames($options['primary'] ?? []);
-        $options['indexes'] = $this->removeRepeatedIndexes($indexes, $primaryKey);
+        $primaryKey = self::normalizeNames($options['primary'] ?? []);
+        $repeatedIndexes = self::findRepeatedIndexes($indexes, $primaryKey);
+        $options['indexes'] = array_values(array_filter(
+            $indexes,
+            static fn (Index $index): bool => !in_array($index, $repeatedIndexes, true)
+        ));
 
         $indexedColumns = array_fill_keys($primaryKey, true);
         foreach ($indexes as $index) {
-            $indexedColumns += array_fill_keys($this->normalizeNames($index->getColumns()), true);
+            $indexedColumns += array_fill_keys(self::normalizeNames($index->getColumns()), true);
         }
 
         foreach ($columns as $key => $column) {
             if (
-                isset($indexedColumns[$this->normalizeName($column['name'])])
+                isset($indexedColumns[self::normalizeName($column['name'])])
                 && $this->getColumnTypeOrNull($column) instanceof TextType
                 && !isset($column['columnDefinition'])
             ) {
@@ -137,14 +155,12 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
     }
 
     /**
-     * Oracle refuses a second index on the same columns (ORA-01408).
-     *
      * @param array<Index> $indexes
      * @param list<string> $primaryKey
      *
      * @return list<Index>
      */
-    private function removeRepeatedIndexes(
+    private static function findRepeatedIndexes(
         array $indexes,
         array $primaryKey
     ): array {
@@ -154,11 +170,11 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
         $known = [implode(',', $primaryKey) => true];
         $result = [];
         foreach ($indexes as $index) {
-            $columns = implode(',', $this->normalizeNames($index->getColumns()));
-            if (!isset($known[$columns])) {
-                $known[$columns] = true;
+            $columns = implode(',', self::normalizeNames($index->getColumns()));
+            if (isset($known[$columns])) {
                 $result[] = $index;
             }
+            $known[$columns] = true;
         }
 
         return $result;
@@ -169,12 +185,12 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
      *
      * @return list<string>
      */
-    private function normalizeNames(array $names): array
+    private static function normalizeNames(array $names): array
     {
-        return array_values(array_map($this->normalizeName(...), $names));
+        return array_values(array_map(self::normalizeName(...), $names));
     }
 
-    private function normalizeName(string $name): string
+    private static function normalizeName(string $name): string
     {
         return strtolower((new Identifier($name))->getName());
     }

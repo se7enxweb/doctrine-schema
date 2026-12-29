@@ -265,6 +265,11 @@ jobs:
                     ORACLE_DATABASE_URL: "oci8://testdb:testdb@127.0.0.1:${{ job.services.oracle.ports[1521] }}/${{ matrix.oracle.service }}"
                     ORACLE_ADMIN_URL: "oci8://system:oracle@127.0.0.1:${{ job.services.oracle.ports[1521] }}/${{ matrix.oracle.service }}"
 
+            -   name: Run the tests of the schema export, none of them may be skipped
+                run: vendor/bin/phpunit -c phpunit.xml --testdox --fail-on-skipped --filter '/with data set "oracle/' tests/lib/Exporter
+                env:
+                    ORACLE_DATABASE_URL: "oci8://testdb:testdb@127.0.0.1:${{ job.services.oracle.ports[1521] }}/${{ matrix.oracle.service }}"
+
     sqlserver-tests:
         name: Tests on SQL Server
         services:
@@ -329,5 +334,10 @@ jobs:
             -   name: Run the tests of lost connections and deadlocks
                 run: vendor/bin/phpunit -c phpunit.xml --group resilience --testdox --fail-on-skipped
                 timeout-minutes: 10
+                env:
+                    SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
+
+            -   name: Run the tests of the schema export, none of them may be skipped
+                run: vendor/bin/phpunit -c phpunit.xml --testdox --fail-on-skipped --filter '/with data set "sqlserver/' tests/lib/Exporter
                 env:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
