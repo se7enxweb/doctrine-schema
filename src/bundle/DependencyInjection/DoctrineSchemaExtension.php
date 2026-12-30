@@ -10,6 +10,7 @@ namespace Ibexa\Bundle\DoctrineSchema\DependencyInjection;
 
 use Doctrine\Bundle\DoctrineBundle\ConnectionFactory;
 use Ibexa\Bundle\DoctrineSchema\Doctrine\SqliteConnectionFactory;
+use Ibexa\Bundle\DoctrineSchema\Doctrine\SqliteSchemaManagerFactory;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\Config\Resource\FileResource;
@@ -66,6 +67,7 @@ class DoctrineSchemaExtension extends Extension
         }
 
         $this->registerSqliteDriver($config['sqlite'], $container);
+        $this->registerSqliteSchemaManager($container);
     }
 
     /**
@@ -102,5 +104,20 @@ class DoctrineSchemaExtension extends Extension
                 new Reference(SqliteConnectionFactory::class . '.inner'),
                 new Reference(SqliteSettings::class),
             ]);
+    }
+
+    /**
+     * Also without the driver above: a database can have a full-text index either way.
+     */
+    private function registerSqliteSchemaManager(ContainerBuilder $container): void
+    {
+        $container->register(SqliteSchemaManagerFactory::class, SqliteSchemaManagerFactory::class)
+            ->setDecoratedService(
+                'doctrine.dbal.default_schema_manager_factory',
+                null,
+                0,
+                ContainerInterface::IGNORE_ON_INVALID_REFERENCE
+            )
+            ->setArguments([new Reference(SqliteSchemaManagerFactory::class . '.inner')]);
     }
 }
