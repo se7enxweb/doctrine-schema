@@ -198,6 +198,71 @@ work, and no comparison writes a statement that drops these tables. It does so f
 schema manager factory of DoctrineBundle, also with `enabled: false` above. A connection with a `schema_manager_factory`
 of the project's own is not touched.
 
+## What an export from SQL Server cannot tell
+
+SQL Server has no type of its own for everything a schema file can say. The tables made of the exported file are the
+same as those in the database.
+
+- A text of exactly 840 characters is exported as `text`. That is how the long texts of an index are made there. Give a
+  column of your own another length.
+- A foreign key has no `onUpdate`: it is not created.
+
+## SQL Server
+
+The driver for Microsoft SQL Server is **in preparation**: its own tests run on SQL Server 2022, the Platform as a whole
+is not released for it yet. It uses the PHP extension `sqlsrv` and Microsoft's ODBC driver.
+
+### Not tested on SQL Server yet
+
+- The Platform's core with its database drivers released.
+- Any version of SQL Server other than 2022.
+- Azure SQL Database and Azure SQL Managed Instance.
+
+### Indexed texts take at most 840 characters
+
+SQL Server cannot index a text without a length, and an index entry takes at most 1,700 bytes. A text that is part of an
+index is therefore an `NVARCHAR(840)`; every other text has no such limit. These fields are concerned:
+
+| Field | What it holds |
+|---|---|
+| `ibexa_url.url` | the address of an external link |
+| `ibexa_url_alias_ml.text`, `ibexa_url_alias_ml.action` | one part of the address of a page, and where it leads |
+| `ibexa_url_alias.source_url`, `ibexa_url_alias.destination_url` | addresses of the older table of aliases |
+| `ibexa_content_tree.path_identification_string`, `ibexa_content_trash.path_identification_string` | the path of a page as a text, with the names of all pages above it |
+| `ibexa_image_file.filepath` | the path of an image |
+| `ibexa_dfs_file.name`, `ibexa_dfs_file.name_trunk` | the path of a file, when files are kept in the database |
+
+In a database shared with Exponential the tables have its names, and Exponential's own tables have the same limit.
+
+A longer text is refused with an error, and nothing of that statement is saved. It is never cut. Check these fields
+before you move an existing database to SQL Server, most of all links to external pages. On MySQL:
+
+```sql
+SELECT id, CHAR_LENGTH(url) FROM ibexa_url WHERE CHAR_LENGTH(url) > 840;
+```
+
+Characters outside of the basic plane of Unicode, such as emojis, count as two.
+
+### Connection pooling
+
+With pooling, a connection that PHP has closed stays open and is given to the next one who connects in the same process.
+On Linux it is not the project that decides about this: it is on with `Pooling = Yes` in the section `[ODBC]` of
+`odbcinst.ini`, and also when the PHP extension `pdo_odbc` is loaded, whatever `odbcinst.ini` says.
+
+The driver is made to work with and without it. On every connect it takes back a transaction that was left open and
+resets the language, the isolation level, the database and other `SET` options to what they were. A forked process never
+gets a connection of its parent out of the pool. The options `Language`, `TransactionIsolation` and `QuotedId` of the
+project are kept. This costs a few milliseconds per connection.
+
+What a script leaves behind apart from that stays until the connection is really closed: temporary tables, locks taken
+with `sp_getapplock` for the session, and `IDENTITY_INSERT` after a fatal error. The locks of a transaction opened with
+`BEGIN TRANSACTION` in SQL stay until the next connect. A project that needs any of this to end with the script should
+switch pooling off, with `pdo_odbc.connection_pooling = off` in `php.ini` and `Pooling = No` in `odbcinst.ini`.
+
+A program that forks has to close its connections before that, with and without pooling. The driver refuses to use a
+connection in a process that did not open it, but it cannot keep it from being closed: when a child process ends, PHP
+closes everything it inherited, and the connection of the parent is broken.
+
 ## Lost connections, deadlocks and slow statements
 
 Three helpers for a connection to any database. All of them are off by default: without the settings below, nothing

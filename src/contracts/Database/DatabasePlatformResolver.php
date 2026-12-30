@@ -37,6 +37,7 @@ final class DatabasePlatformResolver
             // DBAL 3.x
             'Doctrine\\DBAL\\Platforms\\SqlitePlatform',
         ],
+        DatabasePlatformName::SQLServer->value => ['Doctrine\\DBAL\\Platforms\\SQLServerPlatform'],
     ];
 
     private function __construct()
