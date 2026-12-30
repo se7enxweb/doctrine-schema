@@ -339,7 +339,6 @@ final class OracleSqlTranslatorTest extends TestCase
      *           ["UPDATE t SET a = ? WHERE code = 'USER_LOGIN'"]
      *           ["UPDATE t SET a = ? WHERE name IN (SELECT TABLE_NAME FROM USER_TABLES)"]
      *           ["SELECT id FROM t WHERE code = 'FROM USER_TABLES' AND a = ?"]
-     *           ["SELECT id FROM t /* FROM USER_TABLES */ WHERE a = ?"]
      *           ["SELECT USER_TABLES, t.USER_OBJECTS FROM t WHERE a = ?"]
      *           ["SELECT id FROM t WHERE a = ? ORDER BY id, USER_TABLES"]
      */
