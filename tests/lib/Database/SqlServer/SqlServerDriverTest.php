@@ -432,6 +432,27 @@ final class SqlServerDriverTest extends TestCase
         );
     }
 
+    public function testAnInsertGivesTheRowsOfItsOutput(): void
+    {
+        $connection = $this->getConnection();
+        $result = $connection->executeQuery(
+            'INSERT INTO ds_parent (name) OUTPUT INSERTED.id, INSERTED.name VALUES (?), (?)',
+            ['a', 'b']
+        );
+
+        self::assertSame([['id' => 1, 'name' => 'a'], ['id' => 2, 'name' => 'b']], $result->fetchAllAssociative());
+        self::assertSame(2, $result->rowCount());
+        self::assertSame(2, $connection->lastInsertId());
+
+        // with an id of its own, the statement needs others before and behind it
+        self::assertSame(
+            7,
+            $connection->fetchOne('INSERT INTO ds_parent (id, name) OUTPUT INSERTED.id VALUES (?, ?)', [7, 'c'])
+        );
+        self::assertSame(1, $connection->executeStatement("INSERT INTO ds_parent (name) VALUES ('d')"));
+        self::assertSame(8, $connection->lastInsertId());
+    }
+
     /**
      * As a PHP integer, the value would be 9223372036854775807 and find the row.
      */
