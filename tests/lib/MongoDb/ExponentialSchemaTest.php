@@ -42,6 +42,15 @@ final class ExponentialSchemaTest extends TestCase
         'ibexa_token_type',
     ];
 
+    /** Languages without a place in the language mask, and what is translated into them. */
+    private const LANGUAGE_TABLES = [
+        'exp_class_translation',
+        'exp_content_translation',
+        'exp_language',
+        'exp_state_translation',
+        'exp_urlalias',
+    ];
+
     private const INTEGERS = ['int', 'auto_increment', 'bigint', 'smallint', 'tinyint'];
     private const FLOATS = ['float', 'double', 'decimal'];
 
@@ -135,6 +144,19 @@ final class ExponentialSchemaTest extends TestCase
         }
 
         self::assertSame([], $stricter);
+    }
+
+    public function testTheTablesForMoreLanguagesHaveTheSameIndexes(): void
+    {
+        foreach (self::LANGUAGE_TABLES as $table) {
+            self::assertTrue($this->definitions->has($table), $table);
+            self::assertNull($this->definitions->getCounterField($table), $table);
+            $expected = array_map(
+                static fn (array $index): array => [$index['fields'], $index['type'] !== 'non-unique'],
+                $this->tables[$table]['indexes'] ?? []
+            );
+            self::assertSame($expected, $this->definitions->getIndexes($table), $table);
+        }
     }
 
     /**
