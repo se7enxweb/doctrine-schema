@@ -10,10 +10,10 @@ namespace Ibexa\Tests\DoctrineSchema\Database\Oracle;
 
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
+use Doctrine\DBAL\Exception\TransactionRolledBack;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Tools\DsnParser;
@@ -100,9 +100,10 @@ final class OracleDriverTest extends TestCase
         );
 
         // Doctrine DBAL 3 keeps the version of its connection private
-        $driverConnection = $connection->getDriver()->connect($connection->getParams());
-        self::assertInstanceOf(ServerInfoAwareConnection::class, $driverConnection);
-        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+/', $driverConnection->getServerVersion());
+        self::assertMatchesRegularExpression(
+            '/^\d+\.\d+\.\d+/',
+            $connection->getDriver()->connect($connection->getParams())->getServerVersion()
+        );
     }
 
     public function testValuesComeBackAsWritten(): void
@@ -443,6 +444,36 @@ final class OracleDriverTest extends TestCase
         $connection->rollBack();
 
         self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+    }
+
+    /**
+     * A constraint that is checked at the end makes the commit fail, not the statement.
+     */
+    public function testErrorOfACommitIsAnExceptionOfDoctrine(): void
+    {
+        $connection = $this->getConnection();
+        $connection->executeStatement(
+            'CREATE TABLE ds_deferred (id NUMBER(10) NOT NULL,'
+            . ' CONSTRAINT ds_deferred_id UNIQUE (id) DEFERRABLE INITIALLY DEFERRED)'
+        );
+
+        try {
+            $connection->beginTransaction();
+            $connection->executeStatement('INSERT INTO ds_deferred (id) VALUES (1)');
+            $connection->executeStatement('INSERT INTO ds_deferred (id) VALUES (1)');
+
+            try {
+                $connection->commit();
+                self::fail('The id was saved twice.');
+            } catch (TransactionRolledBack $exception) {
+                self::assertInstanceOf(UniqueConstraintViolationException::class, $exception->getPrevious());
+            }
+
+            self::assertFalse($connection->isTransactionActive());
+            self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_deferred'));
+        } finally {
+            $connection->executeStatement('DROP TABLE ds_deferred');
+        }
     }
 
     public function testPersistentSessionStartsWithoutAnOpenTransaction(): void

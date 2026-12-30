@@ -9,7 +9,9 @@ declare(strict_types=1);
 namespace Ibexa\DoctrineSchema\Database\Oracle;
 
 use Closure;
+use Doctrine\DBAL\Driver\API\OCI\ExceptionConverter;
 use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\ParameterType;
 use Throwable;
 
@@ -98,7 +100,7 @@ final class OracleConnection implements ServerInfoAwareConnection
             $this->beginTransaction();
             try {
                 $result = $statements();
-                $this->commit();
+                $this->doCommit();
 
                 return $result;
             } catch (Throwable $e) {
@@ -196,7 +198,21 @@ final class OracleConnection implements ServerInfoAwareConnection
         return true;
     }
 
+    /**
+     * Doctrine DBAL 3 passes an exception of the commit on as it is. It should be of the same kind as in a statement.
+     *
+     * @throws DriverException
+     */
     public function commit(): bool
+    {
+        try {
+            return $this->doCommit();
+        } catch (OracleException $exception) {
+            throw (new OracleExceptionConverter(new ExceptionConverter()))->convert($exception, null);
+        }
+    }
+
+    private function doCommit(): bool
     {
         try {
             if (!@oci_commit($this->connection)) {
