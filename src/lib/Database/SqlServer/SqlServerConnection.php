@@ -8,7 +8,9 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\SqlServer;
 
+use Doctrine\DBAL\Driver\API\SQLSrv\ExceptionConverter;
 use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\ParameterType;
 
 /**
@@ -183,7 +185,21 @@ final class SqlServerConnection implements ServerInfoAwareConnection
         return true;
     }
 
+    /**
+     * Doctrine DBAL 3 passes an exception of the commit on as it is. It should be of the same kind as in a statement.
+     *
+     * @throws DriverException
+     */
     public function commit(): bool
+    {
+        try {
+            return $this->doCommit();
+        } catch (SqlServerException $exception) {
+            throw (new SqlServerExceptionConverter(new ExceptionConverter()))->convert($exception, null);
+        }
+    }
+
+    private function doCommit(): bool
     {
         $this->checkProcess();
         if ($this->endOfTransaction !== null) {
