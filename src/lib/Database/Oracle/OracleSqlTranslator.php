@@ -171,16 +171,16 @@ final class OracleSqlTranslator
     {
         $isFound = false;
         $isTable = false;
-        $isFrom = false;
+        $depth = 0;
+        /** @var array<int, bool> $isTableList per depth of parentheses */
+        $isTableList = [false];
         foreach ($tokens as [$type, $text]) {
             if ($type === 'space') {
                 continue;
             }
 
-            if ($isTable && $type === 'word') {
-                if ($text === 'SYS' || $text === 'sys') {
-                    continue;
-                }
+            $word = $type === 'word' ? strtoupper($text) : '';
+            if ($isTable && ($type === 'quoted' || ($type === 'word' && $word !== 'SELECT' && $word !== 'SYS'))) {
                 if (
                     preg_match('/^(?:USER|ALL)_(.+)$/D', $text, $matches) !== 1
                     || !in_array($matches[1], self::DICTIONARY_VIEWS, true)
@@ -188,18 +188,24 @@ final class OracleSqlTranslator
                     return false;
                 }
                 $isFound = true;
-            } elseif ($isTable && $type === 'quoted') {
-                return false;
             }
 
-            $word = $type === 'word' ? strtoupper($text) : '';
-            if ($word === 'FROM') {
-                $isFrom = true;
-            } elseif (in_array($word, ['SELECT', 'ON', 'WHERE', 'GROUP', 'ORDER'], true)) {
-                $isFrom = false;
+            if ($text === '(') {
+                // behind FROM and JOIN, a subquery or a table follows
+                $isTableList[++$depth] = false;
+                continue;
             }
+            if ($text === ')') {
+                $depth = max(0, $depth - 1);
+            } elseif ($word === 'FROM' || $word === 'JOIN') {
+                $isTableList[$depth] = true;
+            } elseif (in_array($word, ['SELECT', 'WHERE', 'GROUP', 'ORDER', 'HAVING', 'CONNECT', 'START'], true)) {
+                $isTableList[$depth] = false;
+            }
+
             // a dot stands behind SYS, a comma between tables
-            $isTable = in_array($word, ['FROM', 'JOIN'], true) || ($isTable && $text === '.') || ($isFrom && $text === ',');
+            $isTable = $word === 'FROM' || $word === 'JOIN' || ($isTable && ($word === 'SYS' || $text === '.'))
+                || ($isTableList[$depth] && $text === ',');
         }
 
         return $isFound;

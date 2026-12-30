@@ -344,6 +344,22 @@ final class OracleSqlTranslatorTest extends TestCase
         yield 'a word in a text' => [false, "SELECT id FROM message WHERE code = 'FROM USER_TABLES' AND name = ?"];
         yield 'a word in a comment' => [false, 'SELECT id FROM message /* FROM USER_TABLES */ WHERE name = ?'];
         yield 'a column' => [false, 'SELECT USER_NAME FROM message WHERE ALL_DAY = ?'];
+        yield 'a table behind a subquery' => [
+            false,
+            'SELECT p.id FROM (SELECT TABLE_NAME FROM USER_TABLES WHERE STATUS = ?) t, project p WHERE p.code = ?',
+        ];
+        yield 'a table behind a condition' => [
+            false,
+            'SELECT p.id FROM USER_TABLES t JOIN USER_INDEXES i ON i.TABLE_NAME = t.TABLE_NAME, project p WHERE p.code = ?',
+        ];
+        yield 'a table in a subquery' => [
+            false,
+            'SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME IN (SELECT name FROM project WHERE code = ?)',
+        ];
+        yield 'columns named like views' => [
+            false,
+            'SELECT USER_TABLES, t.USER_OBJECTS FROM t WHERE a = ? ORDER BY id, USER_TABLES',
+        ];
         yield 'an INSERT' => [false, 'INSERT INTO USER_PROFILE (name) VALUES (?)'];
         yield 'an INSERT with a SELECT' => [false, 'INSERT INTO names (name) SELECT ? FROM USER_TABLES'];
         yield 'an UPDATE' => [false, "UPDATE message SET name = ? WHERE code = 'USER_LOGIN'"];
