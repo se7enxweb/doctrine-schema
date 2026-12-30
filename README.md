@@ -323,6 +323,8 @@ statement runs without them, and only a notice in the log says that the connecti
 off when the project relies on any of these outside a transaction.
 
 ## COPYRIGHT
+Copyright (C) 1998 - 2026 Exponential Foundation and 7x; All rights reserved.
+
 Copyright (C) 1999-2025 Ibexa AS (formerly eZ Systems AS). All rights reserved.
 
 ## LICENSE
