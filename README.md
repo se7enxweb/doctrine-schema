@@ -210,15 +210,9 @@ the same as those in the database.
 
 ## Which connections use the drivers for Oracle and SQL Server
 
-Those of the repositories (`ibexa.repositories.<name>.storage.connection`, without one the default connection). Another
-connection of the project to such a database keeps the driver of Doctrine, and nothing changes for it.
-
-Tables of the platform on a connection of their own, such as the file cluster, need the driver too:
-
-```yaml
-ibexa_doctrine_schema:
-    driver_connections: [cluster]
-```
+Those of the Platform: the connections of `ibexa.repositories`, for the content and for the legacy search engine, and the
+one of the file cluster. Another connection of the project to such a database keeps the driver of Doctrine, and nothing
+changes for it.
 
 ## Oracle
 

@@ -24,8 +24,6 @@ class DoctrineSchemaExtension extends Extension
 {
     public const string EXTENSION_NAME = 'ibexa_doctrine_schema';
 
-    public const string DRIVER_CONNECTIONS_PARAMETER = 'ibexa.database.driver_connections';
-
     /** DoctrineBundle has one of them or both, and a connection uses either unless the project names its own. */
     private const array SCHEMA_MANAGER_FACTORIES = [
         'doctrine.dbal.default_schema_manager_factory',
@@ -62,8 +60,6 @@ class DoctrineSchemaExtension extends Extension
 
         $configuration = new Configuration();
         $config = $this->processConfiguration($configuration, $configs);
-
-        $container->setParameter(self::DRIVER_CONNECTIONS_PARAMETER, $config['driver_connections'] ?? []);
 
         if (isset($config['tables']['options'])) {
             $container->setParameter(

@@ -57,10 +57,6 @@ class Configuration implements ConfigurationInterface
                         ->end()
                     ->end()
                 ->end()
-                ->arrayNode('driver_connections')
-                    ->info('Further Doctrine connections, next to those of the repositories, that use the drivers for Oracle and SQL Server of this package. For tables of the platform on a connection of their own, such as the file cluster.')
-                    ->scalarPrototype()->end()
-                ->end()
                 ->append($this->getSqliteNode())
             ->end()
         ;

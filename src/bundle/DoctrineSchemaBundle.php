@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 namespace Ibexa\Bundle\DoctrineSchema;
 
-use Ibexa\Bundle\DoctrineSchema\DependencyInjection\Compiler\RepositoryConnectionDriversPass;
+use Ibexa\Bundle\DoctrineSchema\DependencyInjection\Compiler\PlatformConnectionsPass;
 use Ibexa\Bundle\DoctrineSchema\DependencyInjection\DoctrineSchemaExtension;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -27,9 +27,9 @@ class DoctrineSchemaBundle extends Bundle
         parent::build($container);
 
         $container->addCompilerPass(
-            new RepositoryConnectionDriversPass(),
+            new PlatformConnectionsPass(),
             PassConfig::TYPE_BEFORE_OPTIMIZATION,
-            RepositoryConnectionDriversPass::PRIORITY
+            PlatformConnectionsPass::PRIORITY
         );
     }
 }
