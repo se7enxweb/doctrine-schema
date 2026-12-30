@@ -15,6 +15,81 @@ declare(strict_types=1);
  * Exponential finds the counter field of a collection by its index PRIMARY, so these names must stay.
  */
 return [
+    'exp_class_translation' => [
+        'counter' => null,
+        'fields' => [
+            'contentclass_id' => ['integer', 0],
+            'contentclass_version' => ['integer', 0],
+            'language_id' => ['integer', 0],
+            'name' => ['text', ''],
+        ],
+        'indexes' => [
+            'PRIMARY' => [['contentclass_id', 'contentclass_version', 'language_id'], true],
+            'exp_class_translation_lang' => [['language_id'], false],
+        ],
+    ],
+    'exp_content_translation' => [
+        'counter' => null,
+        'fields' => [
+            'contentobject_id' => ['integer', 0],
+            'is_edited' => ['integer', 0],
+            'language_id' => ['integer', 0],
+            'version' => ['integer', 0],
+        ],
+        'indexes' => [
+            'PRIMARY' => [['contentobject_id', 'version', 'language_id'], true],
+            'exp_content_translation_lang' => [['language_id', 'contentobject_id'], false],
+        ],
+    ],
+    'exp_language' => [
+        'counter' => null,
+        'fields' => [
+            'disabled' => ['integer', 0],
+            'id' => ['integer', 0],
+            'locale' => ['text', ''],
+            'name' => ['text', ''],
+        ],
+        'indexes' => [
+            'PRIMARY' => [['id'], true],
+            'exp_language_locale' => [['locale'], true],
+        ],
+    ],
+    'exp_state_translation' => [
+        'counter' => null,
+        'fields' => [
+            'description' => ['text', null],
+            'language_id' => ['integer', 0],
+            'name' => ['text', ''],
+            'owner_id' => ['integer', 0],
+            'owner_type' => ['integer', 0],
+        ],
+        'indexes' => [
+            'PRIMARY' => [['owner_type', 'owner_id', 'language_id'], true],
+            'exp_state_translation_lang' => [['language_id'], false],
+        ],
+    ],
+    'exp_urlalias' => [
+        'counter' => null,
+        'fields' => [
+            'action' => ['text', ''],
+            'action_type' => ['text', ''],
+            'alias_redirects' => ['integer', 1],
+            'id' => ['integer', 0],
+            'is_alias' => ['integer', 0],
+            'is_original' => ['integer', 0],
+            'language_id' => ['integer', 0],
+            'link' => ['integer', 0],
+            'parent' => ['integer', 0],
+            'text' => ['text', ''],
+            'text_md5' => ['text', ''],
+        ],
+        'indexes' => [
+            'PRIMARY' => [['parent', 'text_md5', 'language_id'], true],
+            'exp_urlalias_action' => [['action', 'is_original'], false],
+            'exp_urlalias_id' => [['id'], false],
+            'exp_urlalias_lang' => [['language_id'], false],
+        ],
+    ],
     'ezbinaryfile' => [
         'counter' => null,
         'fields' => [
