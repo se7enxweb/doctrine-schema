@@ -21,6 +21,7 @@ final class DatabaseCapabilitiesResolver
         MySqlCapabilities::class,
         PostgreSqlCapabilities::class,
         SqliteCapabilities::class,
+        SqlServerCapabilities::class,
     ];
 
     private function __construct()
