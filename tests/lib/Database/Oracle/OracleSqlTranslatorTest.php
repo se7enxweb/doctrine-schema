@@ -315,36 +315,64 @@ final class OracleSqlTranslatorTest extends TestCase
         self::assertNull($translator->translate('SELECT id FROM ibexa_url')->insertTable);
     }
 
-    public function testDictionaryViews(): void
-    {
-        $translator = new OracleSqlTranslator();
-
-        foreach ([
-            'SELECT TABLE_NAME FROM USER_TABLES',
-            'SELECT C.COLUMN_NAME FROM t INNER JOIN ALL_TAB_COLUMNS C ON C.TABLE_NAME = t.name',
-            'SELECT 1 FROM t, USER_CONSTRAINTS',
-            'SELECT 1 FROM (SELECT TABLE_NAME FROM USER_TABLES) x',
-        ] as $sql) {
-            self::assertTrue($translator->translate($sql)->readsDictionary, $sql);
-        }
+    /**
+     * Values of such a statement are names, and go to Oracle in capitals.
+     *
+     * @dataProvider provideDictionaryStatements
+     */
+    public function testDictionaryViews(
+        bool $readsDictionary,
+        string $sql
+    ): void {
+        self::assertSame($readsDictionary, (new OracleSqlTranslator())->translate($sql)->readsDictionary);
     }
 
     /**
-     * The values of these must not be written in capitals.
-     *
-     * @testWith ["SELECT id FROM ibexa_user_setting"]
-     *           ["SELECT id FROM USER_PROFILE WHERE name = ?"]
-     *           ["INSERT INTO USER_PROFILE (name) VALUES (?)"]
-     *           ["INSERT INTO t (name) SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME = ?"]
-     *           ["UPDATE t SET a = ? WHERE code = 'USER_LOGIN'"]
-     *           ["UPDATE t SET a = ? WHERE name IN (SELECT TABLE_NAME FROM USER_TABLES)"]
-     *           ["SELECT id FROM t WHERE code = 'FROM USER_TABLES' AND a = ?"]
-     *           ["SELECT USER_TABLES, t.USER_OBJECTS FROM t WHERE a = ?"]
-     *           ["SELECT id FROM t WHERE a = ? ORDER BY id, USER_TABLES"]
+     * @return iterable<string, array{bool, string}>
      */
-    public function testStatementsThatDoNotReadTheDictionary(string $sql): void
+    public static function provideDictionaryStatements(): iterable
     {
-        self::assertFalse((new OracleSqlTranslator())->translate($sql)->readsDictionary);
+        yield 'a view' => [true, 'SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME = ?'];
+        yield 'a view with its owner' => [true, 'SELECT SEQUENCE_NAME FROM SYS.ALL_SEQUENCES WHERE SEQUENCE_OWNER = ?'];
+        yield 'joined views' => [
+            true,
+            'SELECT C.COLUMN_NAME FROM USER_TAB_COLUMNS C INNER JOIN USER_TABLES T ON T.TABLE_NAME = C.TABLE_NAME',
+        ];
+        yield 'a view in a subquery' => [true, 'SELECT * FROM (SELECT TABLE_NAME FROM ALL_TABLES) t'];
+        yield 'a table in small letters' => [false, 'SELECT id FROM ibexa_user_setting'];
+        yield 'a table of a project' => [false, 'SELECT name FROM USER_PROFILE WHERE name = ?'];
+        yield 'a view beside a table' => [
+            false,
+            'SELECT p.id FROM USER_TABLES t JOIN project p ON p.name = t.TABLE_NAME WHERE p.code = ?',
+        ];
+        yield 'a table behind a comma' => [false, 'SELECT p.id FROM USER_TABLES t, project p WHERE p.code = ?'];
+        yield 'a word in a text' => [false, "SELECT id FROM message WHERE code = 'FROM USER_TABLES' AND name = ?"];
+        yield 'a word in a comment' => [false, 'SELECT id FROM message /* FROM USER_TABLES */ WHERE name = ?'];
+        yield 'a column' => [false, 'SELECT USER_NAME FROM message WHERE ALL_DAY = ?'];
+        yield 'a table behind a subquery' => [
+            false,
+            'SELECT p.id FROM (SELECT TABLE_NAME FROM USER_TABLES WHERE STATUS = ?) t, project p WHERE p.code = ?',
+        ];
+        yield 'a table behind a condition' => [
+            false,
+            'SELECT p.id FROM USER_TABLES t JOIN USER_INDEXES i ON i.TABLE_NAME = t.TABLE_NAME, project p WHERE p.code = ?',
+        ];
+        yield 'a table in a subquery' => [
+            false,
+            'SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME IN (SELECT name FROM project WHERE code = ?)',
+        ];
+        yield 'columns named like views' => [
+            false,
+            'SELECT USER_TABLES, t.USER_OBJECTS FROM t WHERE a = ? ORDER BY id, USER_TABLES',
+        ];
+        yield 'an INSERT' => [false, 'INSERT INTO USER_PROFILE (name) VALUES (?)'];
+        yield 'an INSERT with a SELECT' => [false, 'INSERT INTO names (name) SELECT ? FROM USER_TABLES'];
+        yield 'an UPDATE' => [false, "UPDATE message SET name = ? WHERE code = 'USER_LOGIN'"];
+        yield 'an UPDATE with a view' => [
+            false,
+            'UPDATE names SET name = ? WHERE name IN (SELECT TABLE_NAME FROM USER_TABLES)',
+        ];
+        yield 'a DELETE' => [false, 'DELETE FROM USER_PROFILE WHERE name = ?'];
     }
 
     public function testLongListsAreSplit(): void
