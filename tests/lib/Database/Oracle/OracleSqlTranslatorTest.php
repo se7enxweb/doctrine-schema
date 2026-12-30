@@ -114,6 +114,10 @@ final class OracleSqlTranslatorTest extends TestCase
             'SELECT CASE WHEN a = 1 THEN ((CAST(:b_id AS NUMBER) + 1 - BITAND(CAST(:b_id AS NUMBER), 1)))'
             . ' ELSE (b + BITAND(c, 2) - BITAND(b, BITAND(c, 2))) END FROM t',
         ];
+        yield 'bits of a calculation' => [
+            'SELECT id FROM t WHERE a + b & c = 0 AND a & b - 1 = 0 AND a + (b & c) = 0',
+            'SELECT id FROM t WHERE BITAND(a + b, c) = 0 AND BITAND(a, b - 1) = 0 AND a + (BITAND(b, c)) = 0',
+        ];
         yield 'joined texts are no bits' => ['SELECT a || b FROM t', 'SELECT a || b FROM t'];
         yield 'SELECT without a table' => ['SELECT 1', 'SELECT 1 FROM DUAL'];
         yield 'truth values' => ['SELECT id FROM t WHERE a = true', 'SELECT id FROM t WHERE a = 1'];
