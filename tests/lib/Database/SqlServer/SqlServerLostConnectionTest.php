@@ -10,8 +10,6 @@ namespace Ibexa\Tests\DoctrineSchema\Database\SqlServer;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\ConnectionLost;
-use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerConnection;
-use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerExceptionConverter;
 use Ibexa\Tests\DoctrineSchema\Database\Resilience\TestServer;
 use PHPUnit\Framework\TestCase;
 

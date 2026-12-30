@@ -11,8 +11,6 @@ namespace Ibexa\Tests\DoctrineSchema\Database\SqlServer;
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
-use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerConnection;
-use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerDriver;
 use Ibexa\Tests\DoctrineSchema\Database\Resilience\TestServer;
 use PHPUnit\Framework\TestCase;
 use Throwable;
@@ -23,6 +21,7 @@ use Throwable;
  *
  * @covers \Ibexa\DoctrineSchema\Database\SqlServer\SqlServerDriver
  * @covers \Ibexa\DoctrineSchema\Database\SqlServer\SqlServerConnection
+ *
  * @requires extension pcntl
  * @requires extension posix
  */

@@ -22,7 +22,6 @@ use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\SqlitePlatform;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceOptions;
-use Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use Ibexa\Tests\DoctrineSchema\Driver\Sqlite\TemporaryDirectoryTrait;
@@ -39,6 +38,7 @@ use Stringable;
  *
  * @covers \Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection
  * @covers \Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware
+ *
  * @group resilience
  */
 final class RealDatabaseTest extends TestCase

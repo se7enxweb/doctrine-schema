@@ -28,6 +28,7 @@ use PHPUnit\Framework\TestCase;
  * Needs a server: SQLSERVER_DATABASE_URL=sqlsrv://user:password@host:1433/database.
  *
  * @covers \Ibexa\DoctrineSchema\Database\SqlServer\SqlServerDriver
+ *
  * @requires extension sqlsrv
  */
 final class SqlServerDriverTest extends TestCase

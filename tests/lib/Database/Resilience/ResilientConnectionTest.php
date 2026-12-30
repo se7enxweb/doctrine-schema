@@ -21,9 +21,6 @@ use Doctrine\DBAL\ParameterType;
 use Ibexa\Bundle\DoctrineSchema\DependencyInjection\DoctrineSchemaExtension;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceOptions;
-use Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection;
-use Ibexa\DoctrineSchema\Database\Resilience\ResilientDriver;
-use Ibexa\DoctrineSchema\Database\Resilience\ResilientStatement;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -44,6 +41,9 @@ final class ResilientConnectionTest extends TestCase
     private const int DUPLICATE = 1062;
 
     private int $connections = 0;
+
+    /** @var list<array{int|string, mixed, int}> parameter, value and type */
+    private array $boundValues = [];
 
     public function testReadIsSentAgainOnNewConnection(): void
     {
@@ -116,10 +116,13 @@ final class ResilientConnectionTest extends TestCase
 
     public function testVariablesAndValuesOfTheExecutionReachTheStatement(): void
     {
-        $values = [];
         $inner = $this->createMock(Statement::class);
-        $inner->method('bindValue')->willReturnCallback(static function ($param, $value, int $type) use (&$values): bool {
-            $values[] = [$param, $value, $type];
+        $inner->method('bindValue')->willReturnCallback(function (
+            int|string $param,
+            mixed $value,
+            int $type
+        ): bool {
+            $this->boundValues[] = [$param, $value, $type];
 
             return true;
         });
@@ -130,18 +133,30 @@ final class ResilientConnectionTest extends TestCase
         $id = 1;
         $statement = $resilient->prepare('SELECT id FROM t WHERE id = :id');
         $statement->bindParam('id', $id, ParameterType::INTEGER);
-        self::assertSame([], $values, 'The variable is read when the statement runs');
+        self::assertSame([], $this->takeBoundValues(), 'The variable is read when the statement runs');
         $id = 2;
         $statement->execute();
         $id = 3;
         $statement->execute();
         $statement->bindValue('id', 4, ParameterType::INTEGER);
         $statement->execute();
-        self::assertSame([['id', 2, 1], ['id', 3, 1], ['id', 4, 1]], $values);
+        self::assertSame([['id', 2, 1], ['id', 3, 1], ['id', 4, 1]], $this->takeBoundValues());
 
-        $values = [];
         $resilient->prepare('SELECT id FROM t WHERE a = ? AND b = ?')->execute(['x', 'y']);
-        self::assertSame([[1, 'x', 2], [2, 'y', 2]], $values);
+        self::assertSame([[1, 'x', 2], [2, 'y', 2]], $this->takeBoundValues());
+    }
+
+    /**
+     * @phpstan-impure
+     *
+     * @return list<array{int|string, mixed, int}> the values bound since the last call
+     */
+    private function takeBoundValues(): array
+    {
+        $values = $this->boundValues;
+        $this->boundValues = [];
+
+        return $values;
     }
 
     public function testStatementIsSentAgainAfterDeadlock(): void
