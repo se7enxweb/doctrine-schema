@@ -500,8 +500,9 @@ final class OracleSqlTranslator
                     continue;
                 }
 
-                $right = $this->readBitOperand($tokens, $i + 1);
-                $start = $this->operands->findStart($result);
+                // + and - come before & and |, as on MySQL, MariaDB, PostgreSQL and SQLite
+                $right = $this->readBitCalculation($tokens, $i + 1);
+                $start = $this->operands->findCalculationStart($result);
                 if ($right === null || $start === null) {
                     // nothing known: Oracle names the place in its message
                     $result[] = $tokens[$i];
@@ -534,6 +535,33 @@ final class OracleSqlTranslator
         }
 
         return $tokens;
+    }
+
+    /**
+     * An operand with everything that is added to it, multiplied with it and so on.
+     *
+     * @param list<array{string, string}> $tokens
+     *
+     * @return array{list<array{string, string}>, int}|null the operand and the position of its last token
+     */
+    private function readBitCalculation(
+        array $tokens,
+        int $position
+    ): ?array {
+        $operand = $this->readBitOperand($tokens, $position);
+        while ($operand !== null && $this->operands->isCalculatedFurther($tokens, $operand[1])) {
+            $position = $operand[1] + 1;
+            while ($tokens[$position][0] === 'space') {
+                ++$position;
+            }
+            $next = $this->readBitOperand($tokens, $position + 1);
+            $operand = $next === null ? null : [
+                [...$operand[0], ['space', ' '], $tokens[$position], ['space', ' '], ...$next[0]],
+                $next[1],
+            ];
+        }
+
+        return $operand;
     }
 
     /**
