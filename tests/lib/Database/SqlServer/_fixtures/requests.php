@@ -16,7 +16,7 @@ $server = TestServer::find() ?? throw new RuntimeException('There is no server.'
 $connection = $server->connect();
 $answer = [
     'process' => getmypid(),
-    'session' => $server->getSessionId($connection),
+    'connection' => $connection->fetchOne(SqlServerConnectionStartTest::CONNECTION_SQL),
     'state' => $connection->fetchAssociative(SqlServerConnectionStartTest::STATE_SQL),
 ];
 

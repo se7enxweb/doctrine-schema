@@ -36,6 +36,12 @@ final class SqlServerConnectionStartTest extends TestCase
         FROM sys.dm_exec_sessions WHERE session_id = @@SPID
         SQL;
 
+    /** Names the connection itself; the server gives a session number again as soon as it is free. */
+    public const string CONNECTION_SQL = <<<'SQL'
+        SELECT CONVERT(CHAR(36), connection_id) FROM sys.dm_exec_connections
+        WHERE session_id = @@SPID AND parent_connection_id IS NULL
+        SQL;
+
     public const array LEFT_BEHIND = [
         'SET LANGUAGE German',
         'SET LOCK_TIMEOUT 1234',
@@ -71,9 +77,10 @@ final class SqlServerConnectionStartTest extends TestCase
     {
         $expected = getenv('SQLSERVER_POOLING');
         $first = $this->connect();
-        $id = $this->server->getSessionId($first);
+        $id = $first->fetchOne(self::CONNECTION_SQL);
+        self::assertIsString($id);
         $first->close();
-        $isReused = $this->server->getSessionId($this->connect()) === $id;
+        $isReused = $this->connect()->fetchOne(self::CONNECTION_SQL) === $id;
 
         self::assertContains($expected, [false, 'on', 'off']);
         self::assertSame($expected === false ? $isReused : $expected === 'on', $isReused);
@@ -143,10 +150,11 @@ final class SqlServerConnectionStartTest extends TestCase
     public function testTheNextRequestOfTheSameProcessBeginsClean(): void
     {
         $address = '127.0.0.1:' . random_int(20000, 30000);
-        $pooling = ini_get('pdo_odbc.connection_pooling');
+        // pdo_odbc reads this name without declaring it, so ini_get() does not know it
+        $pooling = get_cfg_var('pdo_odbc.connection_pooling');
         $process = proc_open([
             PHP_BINARY,
-            ...($pooling === false ? [] : ['-d', 'pdo_odbc.connection_pooling=' . ($pooling === '' ? 'off' : $pooling)]),
+            ...(is_string($pooling) ? ['-d', 'pdo_odbc.connection_pooling=' . ($pooling === '' ? 'off' : $pooling)] : []),
             '-S',
             $address,
             __DIR__ . '/_fixtures/requests.php',
@@ -161,14 +169,23 @@ final class SqlServerConnectionStartTest extends TestCase
             proc_close($process);
         }
 
-        self::assertSame($first['process'], $second['process']);
+        self::assertIsString($first['connection']);
+        $isReused = $first['connection'] === $second['connection'];
         $expected = getenv('SQLSERVER_POOLING');
-        if ($expected !== false) {
-            self::assertSame($expected === 'on', $first['session'] === $second['session']);
-        }
-        self::assertSame($this->getStateOfTheExtension(), $second['state']);
-        self::assertSame(2, $second['rows']);
-        self::assertSame([1, 2], $this->getSavedIds());
+        // one comparison, so a failure shows all of it
+        self::assertSame([
+            'process' => $first['process'],
+            'connection is reused' => $expected === false ? $isReused : $expected === 'on',
+            'state' => $this->getStateOfTheExtension(),
+            'rows' => 2,
+            'saved' => [1, 2],
+        ], [
+            'process' => $second['process'],
+            'connection is reused' => $isReused,
+            'state' => $second['state'],
+            'rows' => $second['rows'],
+            'saved' => $this->getSavedIds(),
+        ]);
     }
 
     /**

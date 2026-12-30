@@ -333,7 +333,7 @@ jobs:
 
             -   name: Say what decides about connection pooling
                 run: |
-                    php -r 'echo "pdo_odbc is ", extension_loaded("pdo_odbc") ? "loaded" : "not loaded", ", pdo_odbc.connection_pooling = ", var_export(ini_get("pdo_odbc.connection_pooling"), true), PHP_EOL;'
+                    php -r 'echo "pdo_odbc is ", extension_loaded("pdo_odbc") ? "loaded" : "not loaded", ", pdo_odbc.connection_pooling = ", var_export(get_cfg_var("pdo_odbc.connection_pooling"), true), PHP_EOL;'
                     php -i | grep -i "ODBC Connection Pooling" || true
                     odbcinst -j
                     cat /etc/odbcinst.ini
