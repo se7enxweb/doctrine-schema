@@ -45,15 +45,10 @@ final class OracleDriver extends AbstractOracleDriver
         #[SensitiveParameter]
         array $params,
     ): OracleConnection {
-        if (isset($params['dbname']) && !isset($params['servicename']) && !isset($params['sid'])) {
-            $params['servicename'] = $params['dbname'];
-        }
-        $params = array_diff_key($params, ['dbname' => true, 'service' => true]);
-
         $arguments = [
             (string)($params['user'] ?? ''),
             (string)($params['password'] ?? ''),
-            $this->getEasyConnectString($params),
+            $this->getEasyConnectString($this->nameService($params)),
             $this->getCharacterSet($params['charset'] ?? null),
         ];
         $isPersistent = !empty($params['persistent']);
@@ -104,6 +99,24 @@ final class OracleDriver extends AbstractOracleDriver
     public function getExceptionConverter(): ExceptionConverter
     {
         return new OracleExceptionConverter(parent::getExceptionConverter());
+    }
+
+    /**
+     * The name in the address is the one of a service. Doctrine DBAL 3 takes it for a SID unless "service" is set.
+     *
+     * @param array<string, mixed> $params
+     *
+     * @return array<string, mixed>
+     */
+    private function nameService(array $params): array
+    {
+        if (isset($params['sid']) && !isset($params['servicename'])) {
+            unset($params['service']);
+
+            return ['servicename' => $params['sid']] + $params;
+        }
+
+        return ['service' => true] + $params;
     }
 
     /**
