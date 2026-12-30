@@ -11,6 +11,8 @@ namespace Ibexa\Tests\DoctrineSchema\Database\SqlServer;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ConnectionException;
+use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DatabaseObjectNotFoundException;
 use Doctrine\DBAL\Exception\DriverException;
@@ -99,7 +101,11 @@ final class SqlServerDriverTest extends TestCase
             SqlServerCapabilities::class,
             DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform())
         );
-        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+/', $connection->getServerVersion());
+
+        // Doctrine DBAL 3 keeps the version of its connection private
+        $driverConnection = $connection->getDriver()->connect($connection->getParams());
+        self::assertInstanceOf(ServerInfoAwareConnection::class, $driverConnection);
+        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+/', $driverConnection->getServerVersion());
     }
 
     public function testValuesComeBackAsWritten(): void
@@ -252,6 +258,7 @@ final class SqlServerDriverTest extends TestCase
     public function testNothingIsSavedAfterTheServerEndedTheTransaction(string $sql): void
     {
         $connection = $this->getConnection();
+        $connection->setNestTransactionsWithSavepoints(true);
         $connection->beginTransaction();
         $connection->insert('ds_parent', ['name' => 'before']);
         // a transaction inside the first one has a savepoint
@@ -274,6 +281,34 @@ final class SqlServerDriverTest extends TestCase
         $connection->insert('ds_parent', ['name' => 'later']);
         $connection->commit();
         self::assertSame('later', $connection->fetchOne('SELECT name FROM ds_parent'));
+    }
+
+    /**
+     * The default of Doctrine DBAL 3: a transaction inside another one takes the outer one with it.
+     */
+    public function testNothingIsSavedWithoutSavepoints(): void
+    {
+        $connection = $this->connect((string)getenv('SQLSERVER_DATABASE_URL'));
+        $connection->beginTransaction();
+        $connection->insert('ds_parent', ['name' => 'before']);
+        $connection->beginTransaction();
+        $this->assertStatementFails($connection, "SELECT id FROM ds_parent WHERE id = 'abc'");
+        $connection->rollBack();
+
+        try {
+            $connection->commit();
+            self::fail('The transaction was saved.');
+        } catch (ConnectionException) {
+            $connection->rollBack();
+        }
+
+        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
+
+        $connection->beginTransaction();
+        $connection->insert('ds_parent', ['name' => 'later']);
+        $connection->commit();
+        self::assertSame('later', $connection->fetchOne('SELECT name FROM ds_parent'));
+        $connection->close();
     }
 
     public function testATransactionGoesOnAfterAnErrorOfOneStatement(): void

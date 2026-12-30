@@ -49,7 +49,7 @@ final class WantedTableComparator extends Comparator
 
             $options = $foreignKey->getOptions();
             unset($options['onUpdate']);
-            $table->dropForeignKey($foreignKey->getName());
+            $table->removeForeignKey($foreignKey->getName());
             $table->addForeignKeyConstraint(
                 $foreignKey->getForeignTableName(),
                 array_values($foreignKey->getLocalColumns()),
