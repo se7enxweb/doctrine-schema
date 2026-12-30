@@ -31,7 +31,8 @@ final class ResilientConnection implements ServerInfoAwareConnection
     private const array LOST_SQL_STATES = ['57P01', '57P02', '57P03', '57P05', '08000', '08003', '08006', '08S01'];
 
     private const string LOST_MESSAGE = '/server has gone away|Lost connection to|no connection to the server'
-        . '|SSL SYSCALL error|could not (?:receive data from|send data to) server|SSL connection has been closed/i';
+        . '|FATAL: +terminating connection|server closed the connection unexpectedly|SSL SYSCALL error'
+        . '|could not (?:receive data from|send data to) server|SSL connection has been closed/i';
 
     private Connection $connection;
 
