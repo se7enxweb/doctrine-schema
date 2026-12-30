@@ -133,9 +133,9 @@ final class OracleSchemaManager extends DoctrineOracleSchemaManager
      * Tables and columns return their names without the quotes, indexes and foreign keys those of their columns with
      * them. The columns of a primary key would not be found among the columns of its table.
      *
-     * @param non-empty-array<string> $names
+     * @param array<string> $names
      *
-     * @return non-empty-list<string>
+     * @return list<string>
      */
     private static function removeQuotes(array $names): array
     {

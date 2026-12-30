@@ -48,7 +48,7 @@ final class OracleDriver extends AbstractOracleDriver
         if (isset($params['dbname']) && !isset($params['servicename']) && !isset($params['sid'])) {
             $params['servicename'] = $params['dbname'];
         }
-        unset($params['dbname'], $params['service']);
+        $params = array_diff_key($params, ['dbname' => true, 'service' => true]);
 
         $arguments = [
             (string)($params['user'] ?? ''),
