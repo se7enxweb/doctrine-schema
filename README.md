@@ -166,6 +166,15 @@ The setting is not kept in the file. Exponential on the same database goes on as
 deletes such rows. Switch the check off while a migration changes tables: Doctrine rebuilds a changed table, and SQLite
 then deletes the rows that refer to it.
 
+## SQLite databases with a full-text index
+
+Doctrine cannot read a table with a column that has no type, and the tables of a full-text index have such columns. The
+database of an Exponential installation has one, for its audit log. The package therefore leaves virtual tables, the
+tables with their content and SQLite's own tables out of the schema Doctrine reads. Migrations and `doctrine:schema:*`
+work, and no comparison writes a statement that drops these tables. It does so for every SQLite connection that uses the
+schema manager factory of DoctrineBundle, also with `enabled: false` above. A connection with a `schema_manager_factory`
+of the project's own is not touched.
+
 ## What an export from Oracle or SQL Server cannot tell
 
 These databases have no type of their own for everything a schema file can say. The tables made of the exported file are
