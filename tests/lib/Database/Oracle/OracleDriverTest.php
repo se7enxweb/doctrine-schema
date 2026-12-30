@@ -204,6 +204,10 @@ final class OracleDriverTest extends TestCase
                 // nothing known about the number stays nothing known
                 ['parent_id <> 1', ['y']],
                 ['NOT (parent_id = 1)', ['y']],
+                // neither when it is bound as a text
+                ["parent_id <> '1'", ['y']],
+                ["parent_id < '2'", ['x']],
+                ["parent_id NOT IN ('1', '3')", ['y']],
             ] as [$condition, $names]
         ) {
             self::assertSame(

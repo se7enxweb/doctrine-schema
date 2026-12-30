@@ -206,6 +206,11 @@ connection of the project to an Oracle database keeps the `oci8` driver of Doctr
 - Oracle 19c and 21c themselves. The tests run on the version before and on a newer one.
 - Autonomous Database, Real Application Clusters and Data Guard.
 
+### A text that is a number
+
+Doctrine binds an id without a type as a text. The driver therefore compares a text that is a number as a number:
+`code <> '5'` leaves out rows with an empty `code`. Add `OR code IS NULL` if they are wanted.
+
 ### Texts longer than 4,000 bytes
 
 Such a text is saved and read like any other. Oracle cannot compare it in `DISTINCT`, `GROUP BY` and `UNION`, it answers
