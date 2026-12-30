@@ -526,6 +526,21 @@ final class OracleDriverTest extends TestCase
         $connection->insert('ds_parent', ['name' => 'x']);
     }
 
+    public function testValuesKeepTheirCaseInTablesNamedLikeAView(): void
+    {
+        $connection = $this->getConnection();
+        $connection->executeStatement('CREATE TABLE USER_PROFILE (name VARCHAR2(100), code VARCHAR2(100))');
+        try {
+            $connection->executeStatement('INSERT INTO USER_PROFILE (name, code) VALUES (?, ?)', ['anna', 'USER_LOGIN']);
+            self::assertSame('anna', $connection->fetchOne('SELECT name FROM USER_PROFILE WHERE name = ?', ['anna']));
+
+            $connection->executeStatement("UPDATE USER_PROFILE SET name = ? WHERE code = 'USER_LOGIN'", ['berta']);
+            self::assertSame('berta', $connection->fetchOne('SELECT name FROM USER_PROFILE'));
+        } finally {
+            $connection->executeStatement('DROP TABLE USER_PROFILE');
+        }
+    }
+
     public function testMoreThanAThousandValues(): void
     {
         $connection = $this->getConnection();

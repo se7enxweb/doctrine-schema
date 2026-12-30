@@ -52,6 +52,15 @@ final class OracleSqlTranslator
 
     private const array DATA_STATEMENTS = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'WITH'];
 
+    /**
+     * Views that describe the tables, each as USER_... and ALL_... . The driver and Doctrine write them in capitals.
+     */
+    private const array DICTIONARY_VIEWS = [
+        'TABLES', 'TAB_COLUMNS', 'TAB_COLS', 'TAB_COMMENTS', 'COL_COMMENTS', 'TAB_IDENTITY_COLS', 'CONSTRAINTS',
+        'CONS_COLUMNS', 'INDEXES', 'IND_COLUMNS', 'SEQUENCES', 'VIEWS', 'OBJECTS', 'DEPENDENCIES', 'TRIGGERS',
+        'TRIGGER_COLS',
+    ];
+
     private const int CACHE_SIZE = 500;
 
     /** @var array<string, OracleSql> */
@@ -125,6 +134,7 @@ final class OracleSqlTranslator
         }
 
         $isData = in_array($first, self::DATA_STATEMENTS, true);
+        $readsDictionary = $first === 'SELECT' && $this->readsDictionary($tokens);
         [$tokens, $columnNames] = $this->translateNames($tokens, $isData);
         if (!$isData) {
             return new OracleSql($this->conditions->createFragment($tokens), $columnNames);
@@ -137,7 +147,6 @@ final class OracleSqlTranslator
         }
 
         $insertTable = $first === 'INSERT' ? $this->findInsertTable($tokens) : null;
-        $readsDictionary = preg_match('/\b(?:USER|ALL)_[A-Z]+(?:_[A-Z]+)*\b/', $sql) === 1;
         $statements = [];
         foreach ($insertTable === null ? [$tokens] : $this->splitRows($tokens) as $statement) {
             $statements[] = new OracleSql(
@@ -151,6 +160,50 @@ final class OracleSqlTranslator
         $sqlOfFirstRow = array_shift($statements);
 
         return $statements === [] ? $sqlOfFirstRow : $sqlOfFirstRow->withFurtherRows($statements);
+    }
+
+    /**
+     * Values for such a statement are written in capitals, so it has to be sure: only a view behind FROM or JOIN counts,
+     * no text, no column and no table of a project whose name looks like one.
+     *
+     * @param list<array{string, string}> $tokens
+     */
+    private function readsDictionary(array $tokens): bool
+    {
+        $depth = 0;
+        /** @var array<int, bool> $isTableList per depth of parentheses */
+        $isTableList = [0 => false];
+        $previous = '';
+        foreach ($tokens as [$type, $text]) {
+            if ($type === 'space') {
+                continue;
+            }
+
+            if ($text === '(' && $type === 'operator') {
+                $isTableList[++$depth] = false;
+            } elseif ($text === ')' && $type === 'operator') {
+                $depth = max(0, $depth - 1);
+            } elseif ($type === 'word') {
+                $isTable = $previous === 'FROM' || $previous === 'JOIN' || ($previous === ',' && $isTableList[$depth]);
+                if (
+                    $isTable
+                    && preg_match('/^(?:USER|ALL)_([A-Z_]+)$/D', $text, $matches) === 1
+                    && in_array($matches[1], self::DICTIONARY_VIEWS, true)
+                ) {
+                    return true;
+                }
+
+                $word = strtoupper($text);
+                if ($word === 'FROM' || $word === 'JOIN') {
+                    $isTableList[$depth] = true;
+                } elseif (in_array($word, ['SELECT', 'ON', 'WHERE', 'GROUP', 'ORDER', 'HAVING', 'UNION'], true)) {
+                    $isTableList[$depth] = false;
+                }
+            }
+            $previous = $type === 'word' || $type === 'operator' ? strtoupper($text) : $type;
+        }
+
+        return false;
     }
 
     /**

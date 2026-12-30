@@ -294,8 +294,33 @@ final class OracleSqlTranslatorTest extends TestCase
     {
         $translator = new OracleSqlTranslator();
 
-        self::assertTrue($translator->translate('SELECT TABLE_NAME FROM USER_TABLES')->readsDictionary);
-        self::assertFalse($translator->translate('SELECT id FROM ibexa_user_setting')->readsDictionary);
+        foreach ([
+            'SELECT TABLE_NAME FROM USER_TABLES',
+            'SELECT C.COLUMN_NAME FROM t INNER JOIN ALL_TAB_COLUMNS C ON C.TABLE_NAME = t.name',
+            'SELECT 1 FROM t, USER_CONSTRAINTS',
+            'SELECT 1 FROM (SELECT TABLE_NAME FROM USER_TABLES) x',
+        ] as $sql) {
+            self::assertTrue($translator->translate($sql)->readsDictionary, $sql);
+        }
+    }
+
+    /**
+     * The values of these must not be written in capitals.
+     *
+     * @testWith ["SELECT id FROM ibexa_user_setting"]
+     *           ["SELECT id FROM USER_PROFILE WHERE name = ?"]
+     *           ["INSERT INTO USER_PROFILE (name) VALUES (?)"]
+     *           ["INSERT INTO t (name) SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME = ?"]
+     *           ["UPDATE t SET a = ? WHERE code = 'USER_LOGIN'"]
+     *           ["UPDATE t SET a = ? WHERE name IN (SELECT TABLE_NAME FROM USER_TABLES)"]
+     *           ["SELECT id FROM t WHERE code = 'FROM USER_TABLES' AND a = ?"]
+     *           ["SELECT id FROM t /* FROM USER_TABLES */ WHERE a = ?"]
+     *           ["SELECT USER_TABLES, t.USER_OBJECTS FROM t WHERE a = ?"]
+     *           ["SELECT id FROM t WHERE a = ? ORDER BY id, USER_TABLES"]
+     */
+    public function testStatementsThatDoNotReadTheDictionary(string $sql): void
+    {
+        self::assertFalse((new OracleSqlTranslator())->translate($sql)->readsDictionary);
     }
 
     public function testLongListsAreSplit(): void
