@@ -20,12 +20,12 @@ final class OracleDbPlatformTest extends TestCase
     /**
      * Schema tools and migrations of a project use it. It must not take the foreign keys of other tables with it.
      */
-    public function testDropsATableAsDoctrineDoes(): void
+    public function testDropsATableWithItsCounter(): void
     {
         $platform = new OracleDbPlatform();
 
-        self::assertSame('DROP TABLE t', $platform->getDropTableSQL('t'));
-        self::assertSame('DROP TABLE t', $platform->getDropTableSQL(new Table('t')));
+        self::assertSame('DROP TABLE t PURGE', $platform->getDropTableSQL('t'));
+        self::assertSame('DROP TABLE t PURGE', $platform->getDropTableSQL(new Table('t')));
     }
 
     public function testDropsATableForAReinstallation(): void

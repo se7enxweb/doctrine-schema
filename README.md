@@ -247,8 +247,9 @@ other databases, and returns an empty text for a text column without a value. Wh
 
 ### Dropping tables
 
-`DROP TABLE` is the plain statement of Doctrine: Oracle refuses it while a foreign key points to the table, and keeps the
-table in its recycle bin. Only the installer of the Platform, which replaces the tables of an earlier installation, uses
+A table is dropped with `PURGE`, since its counter would live on in the recycle bin of Oracle. `FLASHBACK TABLE` cannot
+bring it back. As with Doctrine, Oracle refuses to drop a table while a foreign key points to it. Only the installer of
+the Platform, which replaces the tables of an earlier installation, uses
 `OracleDbPlatform::getDropTableForReinstallationSQL()` with `CASCADE CONSTRAINTS PURGE`.
 
 `OracleCapabilities::getForeignKeyChecksSql(true)` switches on every foreign key of the user, also one that was switched
