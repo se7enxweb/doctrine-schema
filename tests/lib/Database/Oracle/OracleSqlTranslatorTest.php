@@ -181,6 +181,27 @@ final class OracleSqlTranslatorTest extends TestCase
         );
     }
 
+    /**
+     * An id bound without a type is a text. A row without a number must not be found by "smaller than".
+     */
+    public function testParameterWithANumberAsAText(): void
+    {
+        $sql = (new OracleSqlTranslator())->translate(
+            'SELECT id FROM t WHERE a < ? AND b <> ? AND c NOT IN (?, ?) AND NOT (d = ?) AND e NOT LIKE ?'
+        );
+
+        self::assertSame(
+            'SELECT id FROM t WHERE a < :p1 AND b <> :p2 AND c NOT IN (:p3, :p4) AND NOT (d = :p5)'
+            . ' AND (e NOT LIKE :p6 OR e IS NULL)',
+            $sql->toSql([1 => '3', 2 => '-3.5', 3 => '4', 4 => '5', 5 => '6', 6 => '7'])
+        );
+        self::assertSame(
+            'SELECT id FROM t WHERE (a < :p1 OR a IS NULL) AND b <> :p2 AND (c NOT IN (:p3, :p4) OR c IS NULL)'
+            . ' AND NOT ((d = :p5 AND d IS NOT NULL)) AND e NOT LIKE :p6',
+            $sql->toSql([1 => 'x', 3 => '4', 4 => 'x', 5 => 'x'])
+        );
+    }
+
     public function testParameterInAFunctionBehindLike(): void
     {
         $sql = (new OracleSqlTranslator())->translate('SELECT id FROM t WHERE LOWER(a) LIKE LOWER(:x)');
