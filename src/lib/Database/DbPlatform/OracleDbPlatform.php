@@ -83,7 +83,16 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
      */
     public function getDropTableSQL(string $table): string
     {
-        return 'DROP TABLE ' . $table . ' PURGE';
+        return parent::getDropTableSQL($table) . ' PURGE';
+    }
+
+    /**
+     * For an installation that replaces the tables of the one before: it removes the foreign keys of other tables that
+     * point to this one.
+     */
+    public function getDropTableForReinstallationSQL(string $table): string
+    {
+        return parent::getDropTableSQL($table) . ' CASCADE CONSTRAINTS PURGE';
     }
 
     public function getDropAutoincrementSql(string $table): array
