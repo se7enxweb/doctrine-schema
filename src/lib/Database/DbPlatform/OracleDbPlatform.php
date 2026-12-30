@@ -83,13 +83,15 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
     }
 
     /**
-     * Drops the counter of the identity column as well.
+     * For an installation that replaces the tables of the one before. It removes the foreign keys of other tables that
+     * point to this one, and nothing brings the table back. Every other caller gets the plain statement of Doctrine,
+     * which Oracle refuses while there is such a foreign key, and which leaves the table in the recycle bin.
      *
      * @param Table|string $table
      */
-    public function getDropTableSQL($table): string
+    public function getDropTableForReinstallationSQL(Table|string $table): string
     {
-        return 'DROP TABLE ' . ($table instanceof Table ? $table->getQuotedName($this) : $table) . ' CASCADE CONSTRAINTS PURGE';
+        return $this->getDropTableSQL($table) . ' CASCADE CONSTRAINTS PURGE';
     }
 
     /**
