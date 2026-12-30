@@ -27,6 +27,7 @@ use PHPUnit\Framework\TestCase;
  * Needs a server: ORACLE_DATABASE_URL=oci8://user:password@host:1521/SERVICE.
  *
  * @covers \Ibexa\DoctrineSchema\Database\Oracle\OracleDriver
+ *
  * @requires extension oci8
  */
 final class OracleDriverTest extends TestCase
