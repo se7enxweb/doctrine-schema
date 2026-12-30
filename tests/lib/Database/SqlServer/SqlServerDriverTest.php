@@ -453,6 +453,23 @@ final class SqlServerDriverTest extends TestCase
         self::assertSame(8, $connection->lastInsertId());
     }
 
+    public function testMergeChangesAndAddsRows(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'a', 'size' => 1]);
+
+        self::assertSame(2, $connection->executeStatement(
+            'MERGE INTO ds_parent AS t USING (VALUES (?, 5), (?, 6)) AS s (name, new_size) ON t.name = s.name'
+            . ' WHEN MATCHED THEN UPDATE SET size = s.new_size'
+            . ' WHEN NOT MATCHED THEN INSERT (name, size) VALUES (s.name, s.new_size);',
+            ['a', 'b']
+        ));
+        self::assertSame(
+            [['a', 5], ['b', 6]],
+            $connection->fetchAllNumeric('SELECT name, size FROM ds_parent ORDER BY name')
+        );
+    }
+
     /**
      * As a PHP integer, the value would be 9223372036854775807 and find the row.
      */
