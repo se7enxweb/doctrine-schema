@@ -12,7 +12,6 @@ use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ConnectionException;
-use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DatabaseObjectNotFoundException;
 use Doctrine\DBAL\Exception\DriverException;
@@ -103,9 +102,10 @@ final class SqlServerDriverTest extends TestCase
         );
 
         // Doctrine DBAL 3 keeps the version of its connection private
-        $driverConnection = $connection->getDriver()->connect($connection->getParams());
-        self::assertInstanceOf(ServerInfoAwareConnection::class, $driverConnection);
-        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+/', $driverConnection->getServerVersion());
+        self::assertMatchesRegularExpression(
+            '/^\d+\.\d+\.\d+/',
+            $connection->getDriver()->connect($connection->getParams())->getServerVersion()
+        );
     }
 
     public function testValuesComeBackAsWritten(): void
