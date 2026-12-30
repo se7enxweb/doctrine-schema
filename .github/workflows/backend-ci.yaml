@@ -287,11 +287,13 @@ jobs:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
 
             -   name: List the tests on SQL Server, none of them may be skipped
+                if: always()
                 run: vendor/bin/phpunit -c phpunit.xml --testdox --fail-on-skipped tests/lib/Database/SqlServer
                 env:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
 
             -   name: Say what decides about connection pooling
+                if: always()
                 run: |
                     php -r 'echo "pdo_odbc is ", extension_loaded("pdo_odbc") ? "loaded" : "not loaded", ", pdo_odbc.connection_pooling = ", var_export(get_cfg_var("pdo_odbc.connection_pooling"), true), PHP_EOL;'
                     php -i | grep -i "ODBC Connection Pooling" || true
@@ -300,6 +302,7 @@ jobs:
 
             # Pooling is a setting of the whole machine, so both are set here and the tests say if it is true
             -   name: Run the tests of a new connection without connection pooling
+                if: always()
                 run: |
                     mkdir "$RUNNER_TEMP/pooling-off"
                     { printf '[ODBC]\nPooling=No\n\n'; cat /etc/odbcinst.ini; } > "$RUNNER_TEMP/pooling-off/odbcinst.ini"
@@ -309,6 +312,7 @@ jobs:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
 
             -   name: Run the tests of a new connection with connection pooling
+                if: always()
                 run: |
                     mkdir "$RUNNER_TEMP/pooling-on"
                     { printf '[ODBC]\nPooling=Yes\n\n'; sed '/^\[ODBC Driver 18 for SQL Server\]/a CPTimeout=120' /etc/odbcinst.ini; } > "$RUNNER_TEMP/pooling-on/odbcinst.ini"
@@ -318,12 +322,14 @@ jobs:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
 
             -   name: Run the tests of lost connections and deadlocks
+                if: always()
                 run: vendor/bin/phpunit -c phpunit.xml --group resilience --testdox --fail-on-skipped
                 timeout-minutes: 10
                 env:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
 
             -   name: Run the tests of the schema export, none of them may be skipped
+                if: always()
                 run: vendor/bin/phpunit -c phpunit.xml --testdox --fail-on-skipped --filter '/with data set "sqlserver/' tests/lib/Exporter
                 env:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
