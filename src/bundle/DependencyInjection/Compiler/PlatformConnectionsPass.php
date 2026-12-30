@@ -54,7 +54,7 @@ final class PlatformConnectionsPass implements CompilerPassInterface
         // The fallbacks are those of the core
         foreach ($this->getParameter($container, 'ibexa.repositories') as $repository) {
             $connections[] = $repository['storage']['connection'] ?? 'default';
-            if (($repository['search']['engine'] ?? 'legacy') === 'legacy') {
+            if ($this->canBeLegacySearch($container, $repository['search']['engine'] ?? 'legacy')) {
                 $connections[] = $repository['search']['connection']
                     ?? $this->getConnectionName($container, 'database_connection');
             }
@@ -67,6 +67,19 @@ final class PlatformConnectionsPass implements CompilerPassInterface
         }
 
         return array_values(array_unique($connections));
+    }
+
+    /**
+     * An engine from an environment variable, as in "%env(SEARCH_ENGINE)%", is not known before the site runs.
+     */
+    private function canBeLegacySearch(
+        ContainerBuilder $container,
+        string $engine
+    ): bool {
+        $variables = [];
+        $container->resolveEnvPlaceholders($engine, null, $variables);
+
+        return $engine === 'legacy' || $variables !== [];
     }
 
     /**
