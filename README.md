@@ -208,6 +208,18 @@ the same as those in the database.
 - A foreign key has no `onUpdate`, and on Oracle a second index on the same columns is missing: neither is created.
 - On Oracle, the ids that Exponential fills with a trigger and a sequence are exported without `autoincrement`.
 
+## Which connections use the drivers for Oracle and SQL Server
+
+Those of the repositories (`ibexa.repositories.<name>.storage.connection`, without one the default connection). Another
+connection of the project to such a database keeps the driver of Doctrine, and nothing changes for it.
+
+Tables of the platform on a connection of their own, such as the file cluster, need the driver too:
+
+```yaml
+ibexa_doctrine_schema:
+    driver_connections: [cluster]
+```
+
 ## Oracle
 
 The driver for Oracle Database is **in preparation**: its own tests run on Oracle 18c XE and Oracle 23ai Free, the
@@ -224,6 +236,29 @@ DATABASE_URL=oci8://user:password@host:1521/SERVICE
 - The Platform's core with its database drivers released.
 - Oracle 19c and 21c themselves. The tests run on the version before and on a newer one.
 - Autonomous Database, Real Application Clusters and Data Guard.
+
+### Empty texts
+
+Oracle has no empty text, it saves one as `NULL`. The driver gives comparisons with a value the meaning they have on the
+other databases, and returns an empty text for a text column without a value. What remains different:
+
+- **`NULL` in a text column is returned as an empty text.** Code that asks for `null` (`=== null`, `??`) takes another
+  way than on other databases. Compare with an empty text as well.
+- **Two columns are compared as Oracle does it.** Rows without a text in both are neither equal nor different, in a
+  `JOIN` for example. Write `(a.x = b.x OR (a.x IS NULL AND b.x IS NULL))`.
+- **`NOT a = ?` without parentheses and comparisons in a `SET ... = CASE WHEN ...`** are not changed. Write `a <> ?` or
+  `NOT (a = ?)`.
+- **A text that is a number is compared as a number**, since Doctrine binds an id without a type as a text.
+  `code <> '5'` leaves out rows with an empty `code`. Add `OR code IS NULL` if they are wanted.
+
+### Dropping tables
+
+`DROP TABLE` is the plain statement of Doctrine: Oracle refuses it while a foreign key points to the table, and keeps the
+table in its recycle bin. Only the installer of the Platform, which replaces the tables of an earlier installation, uses
+`OracleDbPlatform::getDropTableForReinstallationSQL()` with `CASCADE CONSTRAINTS PURGE`.
+
+`OracleCapabilities::getForeignKeyChecksSql(true)` switches on every foreign key of the user, also one that was switched
+off on purpose before.
 
 ### Texts longer than 4,000 bytes
 
