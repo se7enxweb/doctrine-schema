@@ -10,6 +10,7 @@ namespace Ibexa\Tests\DoctrineSchema\Database\Oracle;
 
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
@@ -97,7 +98,11 @@ final class OracleDriverTest extends TestCase
             OracleCapabilities::class,
             DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform())
         );
-        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+/', $connection->getServerVersion());
+
+        // Doctrine DBAL 3 keeps the version of its connection private
+        $driverConnection = $connection->getDriver()->connect($connection->getParams());
+        self::assertInstanceOf(ServerInfoAwareConnection::class, $driverConnection);
+        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+/', $driverConnection->getServerVersion());
     }
 
     public function testValuesComeBackAsWritten(): void
