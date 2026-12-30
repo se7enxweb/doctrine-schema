@@ -12,7 +12,7 @@ use Doctrine\Bundle\DoctrineBundle\DependencyInjection\DoctrineExtension;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\OraclePlatform;
-use Doctrine\DBAL\Platforms\SQLServerPlatform;
+use Doctrine\DBAL\Platforms\SQLServer2012Platform;
 use Ibexa\Bundle\DoctrineSchema\DependencyInjection\DoctrineSchemaExtension;
 use Ibexa\Bundle\DoctrineSchema\DoctrineSchemaBundle;
 use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
@@ -54,7 +54,7 @@ final class PlatformConnectionsTest extends TestCase
                 'oracle' => in_array('oracle', $connections, true) ? OracleDbPlatform::class : OraclePlatform::class,
                 'sqlserver' => in_array('sqlserver', $connections, true)
                     ? SqlServerDbPlatform::class
-                    : SQLServerPlatform::class,
+                    : SQLServer2012Platform::class,
             ],
             $actual
         );
