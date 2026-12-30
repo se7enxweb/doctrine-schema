@@ -432,6 +432,32 @@ final class SqlServerDriverTest extends TestCase
         );
     }
 
+    /**
+     * As a PHP integer, the value would be 9223372036854775807 and find the row.
+     */
+    public function testANumberTooLongForPhpIsNotCut(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'x', 'size' => PHP_INT_MAX]);
+
+        self::assertSame(
+            [],
+            $connection->fetchFirstColumn(
+                'SELECT name FROM ds_parent WHERE CAST(size AS DECIMAL(20)) = ?',
+                ['9223372036854775808'],
+                [ParameterType::INTEGER]
+            )
+        );
+        self::assertSame(
+            ['x'],
+            $connection->fetchFirstColumn(
+                'SELECT name FROM ds_parent WHERE size = ?',
+                ['9223372036854775807'],
+                [ParameterType::INTEGER]
+            )
+        );
+    }
+
     public function testIdOfAnEarlierInsertIsNotTheIdOfTheLast(): void
     {
         $connection = $this->getConnection();
