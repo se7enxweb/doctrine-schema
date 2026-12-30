@@ -24,6 +24,8 @@ use Ibexa\DoctrineSchema\Database\Oracle\OracleDriver;
 use Ibexa\DoctrineSchema\Importer\SchemaImporter;
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/_fixtures/oci_new_descriptor.php';
+
 /**
  * Needs a server: ORACLE_DATABASE_URL=oci8://user:password@host:1521/SERVICE.
  *
@@ -264,6 +266,23 @@ final class OracleDriverTest extends TestCase
         // a text too long for DISTINCT is an error, never a shorter text
         $this->expectException(DriverException::class);
         $connection->fetchFirstColumn('SELECT DISTINCT data FROM ds_parent');
+    }
+
+    public function testLongTextThatCannotBeWrittenIsAnError(): void
+    {
+        $connection = $this->getConnection();
+        FailingLob::$isUsed = true;
+        FailingLob::$isFreed = false;
+        try {
+            $connection->insert('ds_parent', ['name' => 'long', 'data' => str_repeat('x', 5000)]);
+            self::fail('A text was saved that never reached the server.');
+        } catch (DriverException) {
+            self::assertTrue(FailingLob::$isFreed);
+        } finally {
+            FailingLob::$isUsed = false;
+        }
+
+        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
     }
 
     public function testSeveralRowsInOneInsert(): void
