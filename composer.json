@@ -12,6 +12,9 @@
         "doctrine/dbal": "^3.7.0",
         "se7enxweb/synergy": "~7.4.29"
     },
+    "conflict": {
+        "se7enxweb/exponential-platform-dxp-core": "<5.1.6"
+    },
     "require-dev": {
         "doctrine/doctrine-bundle": "^2.11",
         "doctrine/migrations": "^3.8",
