@@ -199,7 +199,7 @@ DATABASE_URL=oci8://user:password@host:1521/SERVICE
 
 ### Not tested on Oracle yet
 
-- The complete test suites of the Platform's core.
+- The Platform's core with its database drivers released.
 - Oracle 19c and 21c themselves. The tests run on the version before and on a newer one.
 - Autonomous Database, Real Application Clusters and Data Guard.
 
@@ -215,7 +215,7 @@ is not released for it yet. It uses the PHP extension `sqlsrv` and Microsoft's O
 
 ### Not tested on SQL Server yet
 
-- The complete test suites of the Platform's core.
+- The Platform's core with its database drivers released.
 - Any version of SQL Server other than 2022.
 - Azure SQL Database and Azure SQL Managed Instance.
 
