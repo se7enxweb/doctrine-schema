@@ -30,6 +30,14 @@ final class SqlServerException extends AbstractException
         );
     }
 
+    public static function openedByAnotherProcess(): self
+    {
+        return new self(
+            'This connection to SQL Server was opened before the process was forked and belongs to the other process.'
+            . ' Close it before the fork, or open a new one.'
+        );
+    }
+
     /**
      * Has the state and the code of the error that ended the transaction, so that a deadlock is still one.
      */
