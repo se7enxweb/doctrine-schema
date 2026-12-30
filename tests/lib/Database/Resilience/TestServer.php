@@ -16,8 +16,6 @@ use Doctrine\DBAL\Exception\DatabaseObjectNotFoundException;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Tools\DsnParser;
-use Ibexa\DoctrineSchema\Database\Oracle\OracleMiddleware;
-use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerMiddleware;
 use RuntimeException;
 
 /**
@@ -201,14 +199,7 @@ final readonly class TestServer
         array $driverOptions = []
     ): Connection {
         $configuration = new Configuration();
-        $configuration->setMiddlewares([
-            ...match ($this->kind) {
-                self::ORACLE => [new OracleMiddleware()],
-                self::SQL_SERVER => [new SqlServerMiddleware()],
-                default => [],
-            },
-            ...$middlewares,
-        ]);
+        $configuration->setMiddlewares($middlewares);
         $parameters = (new DsnParser(self::DRIVERS))->parse($url);
         if ($this->kind === self::SQL_SERVER) {
             // the server of the tests has a certificate of its own

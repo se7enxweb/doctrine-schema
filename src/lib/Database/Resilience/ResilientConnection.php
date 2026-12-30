@@ -13,16 +13,19 @@ use Doctrine\DBAL\Driver\API\ExceptionConverter;
 use Doctrine\DBAL\Driver\Connection;
 use Doctrine\DBAL\Driver\Exception;
 use Doctrine\DBAL\Driver\Result;
+use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
 use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\Exception\ConnectionLost;
 use Doctrine\DBAL\Exception\DeadlockException;
+use Doctrine\DBAL\ParameterType;
+use LogicException;
 use PDO;
 use Psr\Log\LoggerInterface;
 
 /**
  * @internal
  */
-final class ResilientConnection implements Connection
+final class ResilientConnection implements ServerInfoAwareConnection
 {
     /** Errors that say the connection is gone and that Doctrine takes for something else. */
     private const array LOST_SQL_STATES = ['57P01', '57P02', '57P03', '57P05', '08000', '08003', '08006', '08S01'];
@@ -69,44 +72,55 @@ final class ResilientConnection implements Connection
         return $this->run($sql, fn (): Result => $this->connection->query($sql));
     }
 
-    public function exec(string $sql): int|string
+    public function exec(string $sql): int
     {
-        return $this->run($sql, fn (): int|string => $this->connection->exec($sql));
+        return $this->run($sql, fn (): int => $this->connection->exec($sql));
     }
 
-    public function quote(string $value): string
-    {
-        return $this->connection->quote($value);
+    /**
+     * @param mixed $value
+     * @param int $type
+     */
+    public function quote(
+        $value,
+        $type = ParameterType::STRING
+    ): mixed {
+        return $this->connection->quote($value, $type);
     }
 
-    public function lastInsertId(): int|string
+    /**
+     * @param string|null $name
+     */
+    public function lastInsertId($name = null): int|string|false
     {
-        return $this->connection->lastInsertId();
+        return $this->connection->lastInsertId($name);
     }
 
-    public function beginTransaction(): void
+    public function beginTransaction(): bool
     {
         // nothing has been written yet, so this can always be sent again
-        $this->run('BEGIN', function (): void {
-            $this->connection->beginTransaction();
-        }, true);
-        ++$this->openTransactions;
+        $isOpen = $this->run('BEGIN', fn (): bool => $this->connection->beginTransaction(), true);
+        if ($isOpen) {
+            ++$this->openTransactions;
+        }
+
+        return $isOpen;
     }
 
-    public function commit(): void
+    public function commit(): bool
     {
         try {
-            $this->connection->commit();
+            return $this->connection->commit();
         } finally {
             $this->openTransactions = max(0, $this->openTransactions - 1);
             $this->lastUse = microtime(true);
         }
     }
 
-    public function rollBack(): void
+    public function rollBack(): bool
     {
         try {
-            $this->connection->rollBack();
+            return $this->connection->rollBack();
         } finally {
             $this->openTransactions = 0;
             $this->lastUse = microtime(true);
@@ -115,6 +129,10 @@ final class ResilientConnection implements Connection
 
     public function getServerVersion(): string
     {
+        if (!$this->connection instanceof ServerInfoAwareConnection) {
+            throw new LogicException('The driver of this connection does not tell the version of the server.');
+        }
+
         return $this->connection->getServerVersion();
     }
 

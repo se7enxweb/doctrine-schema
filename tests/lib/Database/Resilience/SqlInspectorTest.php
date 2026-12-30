@@ -9,11 +9,11 @@ declare(strict_types=1);
 namespace Ibexa\Tests\DoctrineSchema\Database\Resilience;
 
 use Ibexa\DoctrineSchema\Database\Resilience\SqlInspector;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(SqlInspector::class)]
+/**
+ * @covers \Ibexa\DoctrineSchema\Database\Resilience\SqlInspector
+ */
 final class SqlInspectorTest extends TestCase
 {
     /**
@@ -46,7 +46,9 @@ final class SqlInspectorTest extends TestCase
         yield ['', false, false];
     }
 
-    #[DataProvider('provideStatements')]
+    /**
+     * @dataProvider provideStatements
+     */
     public function testWhatMayBeSentAgain(
         string $sql,
         bool $isSingleStatement,
@@ -85,7 +87,9 @@ final class SqlInspectorTest extends TestCase
         yield ['ROLLBACK TRANSACTION DOCTRINE_2', 1, 1];
     }
 
-    #[DataProvider('provideTransactions')]
+    /**
+     * @dataProvider provideTransactions
+     */
     public function testOpenTransactions(
         string $sql,
         int $before,
@@ -113,7 +117,9 @@ final class SqlInspectorTest extends TestCase
         yield ['UPDATE t SET a = 1', null];
     }
 
-    #[DataProvider('provideSettings')]
+    /**
+     * @dataProvider provideSettings
+     */
     public function testImplicitTransactions(
         string $sql,
         ?bool $expected
@@ -142,7 +148,9 @@ final class SqlInspectorTest extends TestCase
         yield ['SELECT a /* b /* c */ Smith */ FROM t', 'SELECT a ?...'];
     }
 
-    #[DataProvider('provideValues')]
+    /**
+     * @dataProvider provideValues
+     */
     public function testValuesAreRemoved(
         string $sql,
         string $expected

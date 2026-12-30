@@ -18,7 +18,7 @@ use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Logging\Middleware as LoggingMiddleware;
-use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Doctrine\DBAL\Platforms\SqlitePlatform;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceOptions;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection;
@@ -26,8 +26,6 @@ use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use Ibexa\Tests\DoctrineSchema\Driver\Sqlite\TemporaryDirectoryTrait;
 use PDO;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Stringable;
@@ -37,10 +35,11 @@ use Stringable;
  *
  * The server is the one of MYSQL_DATABASE_URL, POSTGRES_DATABASE_URL, ORACLE_DATABASE_URL or SQLSERVER_DATABASE_URL.
  * Oracle needs ORACLE_ADMIN_URL too, for a user who may end sessions.
+ *
+ * @covers \Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection
+ * @covers \Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware
+ * @group resilience
  */
-#[CoversClass(ResilientConnection::class)]
-#[CoversClass(ResilienceMiddleware::class)]
-#[Group('resilience')]
 final class RealDatabaseTest extends TestCase
 {
     use TemporaryDirectoryTrait;
@@ -332,7 +331,7 @@ final class RealDatabaseTest extends TestCase
 
     private function createTable(Connection $connection): void
     {
-        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
+        if ($connection->getDatabasePlatform() instanceof SqlitePlatform) {
             $connection->executeStatement('DROP TABLE IF EXISTS resilience');
         } else {
             $this->getServer()->dropTable($connection, 'resilience');
