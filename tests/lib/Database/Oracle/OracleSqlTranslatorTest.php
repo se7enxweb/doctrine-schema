@@ -329,6 +329,8 @@ final class OracleSqlTranslatorTest extends TestCase
     {
         yield 'a view' => [true, 'SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME = ?'];
         yield 'a view with its owner' => [true, 'SELECT SEQUENCE_NAME FROM SYS.ALL_SEQUENCES WHERE SEQUENCE_OWNER = ?'];
+        yield 'a view of the columns' => [true, 'SELECT COLUMN_NAME FROM USER_TAB_COLS WHERE TABLE_NAME = ?'];
+        yield 'a view of all objects' => [true, 'SELECT OBJECT_NAME FROM ALL_OBJECTS WHERE OBJECT_NAME = ?'];
         yield 'joined views' => [
             true,
             'SELECT C.COLUMN_NAME FROM USER_TAB_COLUMNS C INNER JOIN USER_TABLES T ON T.TABLE_NAME = C.TABLE_NAME',
