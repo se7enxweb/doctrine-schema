@@ -24,6 +24,7 @@ class TestDatabaseFactory
         $this->databaseBuildersForPlatforms = [
             'sqlite' => new Builder\SqliteTestDatabaseBuilder(),
             'mysql' => new Builder\MySqlTestDatabaseBuilder(),
+            'oracle' => new Builder\OracleTestDatabaseBuilder(),
             'sqlserver' => new Builder\SqlServerTestDatabaseBuilder(),
         ];
     }

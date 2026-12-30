@@ -198,14 +198,37 @@ work, and no comparison writes a statement that drops these tables. It does so f
 schema manager factory of DoctrineBundle, also with `enabled: false` above. A connection with a `schema_manager_factory`
 of the project's own is not touched.
 
-## What an export from SQL Server cannot tell
+## What an export from Oracle or SQL Server cannot tell
 
-SQL Server has no type of its own for everything a schema file can say. The tables made of the exported file are the
-same as those in the database.
+These databases have no type of their own for everything a schema file can say. The tables made of the exported file are
+the same as those in the database.
 
-- A text of exactly 840 characters is exported as `text`. That is how the long texts of an index are made there. Give a
-  column of your own another length.
-- A foreign key has no `onUpdate`: it is not created.
+- A text of exactly 840 characters on SQL Server, or of exactly 3,000 bytes on Oracle, is exported as `text`. That is how
+  the long texts of an index are made there. Give a column of your own another length.
+- A foreign key has no `onUpdate`, and on Oracle a second index on the same columns is missing: neither is created.
+- On Oracle, the ids that Exponential fills with a trigger and a sequence are exported without `autoincrement`.
+
+## Oracle
+
+The driver for Oracle Database is **in preparation**: its own tests run on Oracle 18c XE and Oracle 23ai Free, the
+Platform as a whole is not released for it yet. It is made for Oracle 19c and newer and uses the PHP extension `oci8`.
+
+The address names the service, not the SID:
+
+```
+DATABASE_URL=oci8://user:password@host:1521/SERVICE
+```
+
+### Not tested on Oracle yet
+
+- The Platform's core with its database drivers released.
+- Oracle 19c and 21c themselves. The tests run on the version before and on a newer one.
+- Autonomous Database, Real Application Clusters and Data Guard.
+
+### Texts longer than 4,000 bytes
+
+Such a text is saved and read like any other. Oracle cannot compare it in `DISTINCT`, `GROUP BY` and `UNION`, it answers
+such a statement with an error.
 
 ## SQL Server
 
