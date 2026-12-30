@@ -331,6 +331,32 @@ jobs:
                 env:
                     SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
 
+            -   name: Say what decides about connection pooling
+                run: |
+                    php -r 'echo "pdo_odbc is ", extension_loaded("pdo_odbc") ? "loaded" : "not loaded", ", pdo_odbc.connection_pooling = ", var_export(ini_get("pdo_odbc.connection_pooling"), true), PHP_EOL;'
+                    php -i | grep -i "ODBC Connection Pooling" || true
+                    odbcinst -j
+                    cat /etc/odbcinst.ini
+
+            # Pooling is a setting of the whole machine, so both are set here and the tests say if it is true
+            -   name: Run the tests of a new connection without connection pooling
+                run: |
+                    mkdir "$RUNNER_TEMP/pooling-off"
+                    { printf '[ODBC]\nPooling=No\n\n'; cat /etc/odbcinst.ini; } > "$RUNNER_TEMP/pooling-off/odbcinst.ini"
+                    ODBCSYSINI="$RUNNER_TEMP/pooling-off" php -d pdo_odbc.connection_pooling=off vendor/bin/phpunit -c phpunit.xml --testdox --fail-on-skipped tests/lib/Database/SqlServer
+                env:
+                    SQLSERVER_POOLING: "off"
+                    SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
+
+            -   name: Run the tests of a new connection with connection pooling
+                run: |
+                    mkdir "$RUNNER_TEMP/pooling-on"
+                    { printf '[ODBC]\nPooling=Yes\n\n'; sed '/^\[ODBC Driver 18 for SQL Server\]/a CPTimeout=120' /etc/odbcinst.ini; } > "$RUNNER_TEMP/pooling-on/odbcinst.ini"
+                    ODBCSYSINI="$RUNNER_TEMP/pooling-on" vendor/bin/phpunit -c phpunit.xml --testdox --fail-on-skipped tests/lib/Database/SqlServer
+                env:
+                    SQLSERVER_POOLING: "on"
+                    SQLSERVER_DATABASE_URL: "sqlsrv://sa:Testdb-2022@127.0.0.1:${{ job.services.sqlserver.ports[1433] }}/tempdb"
+
             -   name: Run the tests of lost connections and deadlocks
                 run: vendor/bin/phpunit -c phpunit.xml --group resilience --testdox --fail-on-skipped
                 timeout-minutes: 10

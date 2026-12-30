@@ -30,13 +30,17 @@ final class SqlServerConnection implements Connection
     /** @var array<string, string|null> identity column per table */
     private array $identityColumns = [];
 
+    private readonly int $processId;
+
     /**
      * @param resource $connection
      */
     public function __construct(
         private readonly mixed $connection,
         private readonly SqlServerSqlTranslator $translator,
-    ) {}
+    ) {
+        $this->processId = (int)getmypid();
+    }
 
     public function getServerVersion(): string
     {
@@ -78,6 +82,7 @@ final class SqlServerConnection implements Connection
         bool $isInsert,
         array $columnNames = []
     ): SqlServerResult {
+        $this->checkProcess();
         if ($this->endOfTransaction !== null) {
             if (preg_match('/^\s*ROLLBACK\s+TRAN/i', $sql) === 1) {
                 // the savepoint went with the transaction, and so did everything after it
@@ -151,6 +156,7 @@ final class SqlServerConnection implements Connection
 
     public function beginTransaction(): void
     {
+        $this->checkProcess();
         if (!sqlsrv_begin_transaction($this->connection)) {
             throw SqlServerException::fromLastError();
         }
@@ -168,6 +174,7 @@ final class SqlServerConnection implements Connection
 
     public function commit(): void
     {
+        $this->checkProcess();
         if ($this->endOfTransaction !== null) {
             $exception = SqlServerException::transactionEnded($this->endOfTransaction);
             // for Doctrine the transaction is over after a COMMIT, also when it failed
@@ -185,6 +192,7 @@ final class SqlServerConnection implements Connection
 
     public function rollBack(): void
     {
+        $this->checkProcess();
         $this->endOfTransaction = null;
         $this->transactionId = null;
         if (!sqlsrv_rollback($this->connection)) {
@@ -220,6 +228,16 @@ final class SqlServerConnection implements Connection
         }
 
         return $this->identityColumns[$table] ?? null;
+    }
+
+    /**
+     * Two processes on one connection would read each other's answers.
+     */
+    private function checkProcess(): void
+    {
+        if ($this->processId !== getmypid()) {
+            throw SqlServerException::openedByAnotherProcess();
+        }
     }
 
     /**

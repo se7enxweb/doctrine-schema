@@ -235,6 +235,26 @@ SELECT id, CHAR_LENGTH(url) FROM ibexa_url WHERE CHAR_LENGTH(url) > 840;
 
 Characters outside of the basic plane of Unicode, such as emojis, count as two.
 
+### Connection pooling
+
+With pooling, a connection that PHP has closed stays open and is given to the next one who connects in the same process.
+On Linux it is not the project that decides about this: it is on with `Pooling = Yes` in the section `[ODBC]` of
+`odbcinst.ini`, and also when the PHP extension `pdo_odbc` is loaded, whatever `odbcinst.ini` says.
+
+The driver is made to work with and without it. On every connect it takes back a transaction that was left open and
+resets the language, the isolation level, the database and other `SET` options to what they were. A forked process never
+gets a connection of its parent out of the pool. The options `Language`, `TransactionIsolation` and `QuotedId` of the
+project are kept. This costs a few milliseconds per connection.
+
+What a script leaves behind apart from that stays until the connection is really closed: temporary tables, locks taken
+with `sp_getapplock` for the session, and `IDENTITY_INSERT` after a fatal error. The locks of a transaction opened with
+`BEGIN TRANSACTION` in SQL stay until the next connect. A project that needs any of this to end with the script should
+switch pooling off, with `pdo_odbc.connection_pooling = off` in `php.ini` and `Pooling = No` in `odbcinst.ini`.
+
+A program that forks has to close its connections before that, with and without pooling. The driver refuses to use a
+connection in a process that did not open it, but it cannot keep it from being closed: when a child process ends, PHP
+closes everything it inherited, and the connection of the parent is broken.
+
 ## Lost connections, deadlocks and slow statements
 
 Three helpers for a connection to any database. All of them are off by default: without the settings below, nothing
