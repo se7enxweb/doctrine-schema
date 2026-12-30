@@ -2,7 +2,7 @@
     "name": "se7enxweb/doctrine-schema",
     "description": "Abstraction layer, on top of Doctrine, for cross-DBMS schema import",
     "type": "ibexa-bundle",
-    "license": "(GPL-2.0-only or proprietary)",
+    "license": "GPL-2.0-or-later",
     "replace": {
         "ezsystems/doctrine-dbal-schema": "*",
         "ibexa/doctrine-schema": "^6.0"
