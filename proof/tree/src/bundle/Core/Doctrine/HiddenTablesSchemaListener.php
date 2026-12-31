@@ -38,6 +38,11 @@ final readonly class HiddenTablesSchemaListener
                 $editor->dropTable($table->getObjectName());
             }
         }
+        foreach ($schema->getSequences() as $sequence) {
+            if (!($this->filter)($sequence->getObjectName()->getUnqualifiedName()->getValue())) {
+                $editor->dropSequence($sequence->getObjectName());
+            }
+        }
         $args->setSchema($editor->create());
     }
 }

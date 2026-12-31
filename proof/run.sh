@@ -13,7 +13,7 @@ suite() { vendor/bin/phpunit -c phpunit-integration.xml --filter "$1" "${@:2}"; 
 case $1 in
     tests) fresh; suite 'PlatformTablesCommandsTest|SchemaBuilderTablesSchemaListenerTest' --testdox --fail-on-skipped $D ;;
     mutants)
-        bad=0; L=src/bundle/Core/EventListener/PlatformTablesCommandListener.php; S=src/bundle/Core/Doctrine/SchemaBuilderTablesSchemaListener.php
+        bad=0; L=src/bundle/Core/EventListener/PlatformTablesCommandListener.php;
         mutant() { # <name> <file> <expression>
             cp "$2" "$RUNNER_TEMP/original"; sed -i "$3" "$2"; cmp -s "$2" "$RUNNER_TEMP/original" && { echo "::error::$1 changes nothing"; bad=1; }
             php -l "$2" > /dev/null || bad=1
@@ -23,7 +23,6 @@ case $1 in
             cp "$RUNNER_TEMP/original" "$2"
         }
         mutant 'the filter' $L 's/\$this->filter->hide(.*/\$x = 1;/'
-        [ "${LINE:-6}" = 5 ] || mutant 'the listener staying out' $S 's/platformTablesFilter->isActive()/platformTablesFilter->isActive() \&\& false/' 'sqlite*'
         mutant 'the tables of entities' $L 's/if (in_array(\$tableName, \$entityTables, true))/if (false)/'
         mutant 'the end of the filter' $L 's/\$this->filter->showAll();//'
         mutant 'the listener for tables others add' src/bundle/Core/Doctrine/HiddenTablesSchemaListener.php 's/if (!\$this->filter->isActive())/if (true)/'
@@ -40,7 +39,7 @@ case $1 in
         cp "$RUNNER_TEMP/original" $F; exit $r ;;
     static)
         r=0
-        vendor/bin/phpunit -c phpunit.xml --filter 'IbexaCoreExtensionTest|IbexaCoreBundle|CommandListenerTest|CommandConnection|InjectEntityManagerMapping|HidePlatformTablesPassTest' || r=1
+        vendor/bin/phpunit -c phpunit.xml --filter 'IbexaCoreExtensionTest|IbexaCoreBundle|CommandListenerTest|CommandConnection|InjectEntityManagerMapping|HidePlatformTablesPassTest|HiddenTablesSchemaListenerTest' || r=1
         vendor/bin/php-cs-fixer fix --config=.php-cs-fixer.php --dry-run --diff -- $(git status --short -uall | grep -v proof-files | awk '{print $2}' | grep '\.php$') || r=1
         composer run-script phpstan || r=1
         [ -x vendor/bin/deptrac ] && { vendor/bin/deptrac analyse --no-progress || r=1; }

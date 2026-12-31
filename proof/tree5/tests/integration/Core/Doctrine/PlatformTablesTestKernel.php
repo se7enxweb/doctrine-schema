@@ -42,6 +42,10 @@ class PlatformTablesTestKernel extends IbexaTestKernel
         $loader->load(function (ContainerBuilder $container): void {
             $container->register(QueueSchemaListener::class)
                 ->addTag('doctrine.event_listener', ['event' => 'postGenerateSchema']);
+            // The commands print before the services of the session are made
+            $container->loadFromExtension('framework', [
+                'session' => ['storage_factory_id' => 'session.storage.factory.mock_file'],
+            ]);
             $project = $this->getMapping('Project');
             $container->loadFromExtension('doctrine', [
                 'dbal' => [

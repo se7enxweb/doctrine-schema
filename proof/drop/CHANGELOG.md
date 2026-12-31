@@ -24,6 +24,9 @@ changes are listed in the `ibexa/core` release notes.
   It still removes `ibexa_messenger_messages`, the table of the queue, which can
   hold waiting jobs: Symfony adds it. To remove every table on purpose, run
   `php bin/console doctrine:schema:drop --full-database --force`.
+- Fixed: Content loads on MySQL and MariaDB with more than 62 languages switched
+  on, also if the tables of the site do not have the collation
+  `utf8mb4_unicode_520_ci`. Loading stopped with "Illegal mix of collations".
 
 ## 6.x, up to 6.0.0.7
 

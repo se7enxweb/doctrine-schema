@@ -37,5 +37,10 @@ final readonly class HiddenTablesSchemaListener
                 $schema->dropTable($table->getName());
             }
         }
+        foreach ($schema->getSequences() as $sequence) {
+            if (!($this->filter)($sequence)) {
+                $schema->dropSequence($sequence->getName());
+            }
+        }
     }
 }

@@ -19,6 +19,9 @@ changes are listed in the `ibexa/core` release notes.
   `doctrine:schema:validate`, which would drop or rebuild them. It is off by
   default. Without it, the commands warn on the error output when tables of the
   platform are compared; their result stays the same. See `doc/databases.md`.
+- Fixed: Content loads on MySQL and MariaDB with more than 62 languages switched
+  on, also if the tables of the site do not have the collation
+  `utf8mb4_unicode_520_ci`. Loading stopped with "Illegal mix of collations".
 
 ## 6.x, up to 6.0.0.7
 
