@@ -5,7 +5,7 @@ the whole database with these entities: `doctrine:migrations:diff`, `doctrine:sc
 No entity describes the tables of the platform. So these can be in the result, up to `DROP TABLE`. `doctrine:schema:update`
 drops tables only with the option `--complete`.
 
-In versions newer than 4.6.33.8, this setting leaves them out. We recommend it for new projects:
+In versions newer than 4.6.33.9, this setting leaves them out. We recommend it for new projects:
 
 ```yaml
 # config/packages/ibexa.yaml
