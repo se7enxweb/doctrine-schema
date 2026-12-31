@@ -308,8 +308,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
         $this->withOtherTables(function () use ($input): void {
             $sql = $this->runComparison($input);
 
-            preg_match_all('/^.*CREATE TABLE \W?(\w+)/m', $sql, $matches);
-            self::assertSame(['ibexa_content_bookmark'], $matches[1], $sql);
+            self::assertSame(['ibexa_content_bookmark'], $this->findNewTables($sql), $sql);
             foreach ([self::UNKNOWN_TABLE, self::RENAMED_TABLE, self::PROJECT_MIGRATIONS_TABLE] as $table) {
                 self::assertStringNotContainsString($table, $sql);
             }
@@ -356,7 +355,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
             $sql = $this->runComparison(['command' => self::PLATFORM_SQL, '--compare' => true, 'file' => $file]);
 
             self::assertStringContainsString('added_column', $sql);
-            self::assertStringNotContainsString('CREATE TABLE ' . self::UNKNOWN_TABLE, $sql);
+            self::assertSame([], $this->findNewTables($sql), $sql);
         });
         unlink($file);
     }
@@ -446,6 +445,19 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
         $warning = (string)preg_replace('/\s+/', ' ', $this->tester->getErrorOutput());
         self::assertStringContainsString('Doctrine compares tables of the platform too', $warning);
         self::assertStringContainsString($text, $warning);
+    }
+
+    /**
+     * SQLite changes a table by creating it again, and keeps its rows in a temporary one until then.
+     *
+     * @return string[]
+     */
+    private function findNewTables(string $sql): array
+    {
+        preg_match_all('/CREATE TABLE \W?(\w+)/', $sql, $created);
+        preg_match_all('/DROP TABLE \W?__temp__(\w+)/', $sql, $rebuilt);
+
+        return array_values(array_diff($created[1], $rebuilt[1]));
     }
 
     /**

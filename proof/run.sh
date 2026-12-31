@@ -20,6 +20,7 @@ case $1 in
             fresh > /dev/null 2>&1; suite PlatformTablesCommandsTest > "$RUNNER_TEMP/log" 2>&1; code=$?
             echo "RESULT without $1: exit $code, $(grep -E '^(Tests:|OK)' "$RUNNER_TEMP/log"); $(grep -E '^[0-9]+\) ' "$RUNNER_TEMP/log" | sed 's/.*:://' | tr '\n' ';')"
             [[ "${TEST_URL:-sqlite}" != ${4:-*} ]] || [ "$code" -ne 0 ] && grep -qE '^(Tests:|OK \()' "$RUNNER_TEMP/log" || { echo "::error::without $1 no test failed, or none ran"; tail -15 "$RUNNER_TEMP/log"; bad=1; }
+            [ "$1" != 'only the tables of the platform' ] || echo "REBUILT without the change: $(grep -oE 'DROP TABLE __temp__ibexa\w+' "$RUNNER_TEMP/log" | sort -u | sed 's/.*__temp__//' | tr '\n' ' ')"
             cp "$RUNNER_TEMP/original" "$2"
         }
         mutant 'the filter' $L 's/\$this->filter->hide(.*/\$x = 1;/'
