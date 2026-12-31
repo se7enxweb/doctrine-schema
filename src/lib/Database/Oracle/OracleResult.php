@@ -50,7 +50,10 @@ final class OracleResult implements Result
         $this->readColumns();
         // The warning is all that is left of an error while a long text is read: the extension forgets its number
         $warning = null;
-        set_error_handler(static function (int $level, string $message) use (&$warning): bool {
+        set_error_handler(static function (
+            int $level,
+            string $message
+        ) use (&$warning): bool {
             $warning ??= $message;
 
             return true;
