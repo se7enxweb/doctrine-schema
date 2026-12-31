@@ -151,7 +151,6 @@ final class OracleStatement implements Statement
 
         return new OracleResult(
             $statement,
-            $native,
             $sql->columnNames,
             $sql->readsDictionary,
             $rowsBefore === null ? null : $rowsBefore + (int)oci_num_rows($statement),

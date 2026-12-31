@@ -764,8 +764,9 @@ final class OracleDriverTest extends TestCase
             $connection->executeQuery("SELECT BFILENAME('DS_MISSING', 'missing.txt') AS data FROM DUAL")->$method();
             self::fail('The value was read.');
         } catch (DriverException $e) {
-            // ORA-22285: non-existent directory or file
+            // Non-existent directory or file
             self::assertSame(22285, $e->getCode());
+            self::assertStringContainsString('did not return a long text or a binary value: ORA-22285:', $e->getMessage());
         }
 
         self::assertSame(1, $connection->fetchOne('SELECT 1'));
