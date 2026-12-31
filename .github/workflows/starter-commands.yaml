@@ -1,0 +1,47 @@
+name: Documented commands in the starters
+
+on:
+    push:
+        branches: [ proof-starter-commands ]
+
+permissions:
+    contents: read
+
+jobs:
+    commands:
+        name: ${{ matrix.p.repository }} ${{ matrix.p.ref }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        strategy:
+            fail-fast: false
+            max-parallel: 4
+            matrix:
+                p:
+                    - { repository: exponential-platform-dxp-starter, ref: main }
+                    - { repository: exponential-platform-dxp-starter, ref: 2.x }
+                    - { repository: exponential-platform-nexus-starter, ref: main }
+                    - { repository: exponential-platform-nexus-starter, ref: 1.x }
+                    - { repository: exponential-platform-nexus-starter, ref: 2.x }
+                    - { repository: exponential-platform-legacy-starter, ref: main }
+                    - { repository: exponential-platform-v4x-dxp-skeleton, ref: '4.6' }
+                    - { repository: exponential-platform-dxp-skeleton, ref: 5.x }
+                    - { repository: exponential-platform-dxp-skeleton, ref: 6.x }
+        steps:
+            - uses: actions/checkout@v7
+              with: { path: proof }
+            - uses: actions/checkout@v7
+              with: { repository: 'se7enxweb/${{ matrix.p.repository }}', ref: '${{ matrix.p.ref }}', path: project }
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: '8.4'
+                  coverage: none
+                  extensions: gd, intl, xsl, pdo_sqlite, sqlite3, curl, mbstring, zip, sodium
+                  ini-values: memory_limit=-1
+                  tools: composer:v2
+            - name: Commands
+              env:
+                  COMPOSER_NO_INTERACTION: 1
+                  COMPOSER_NO_AUDIT: 0
+              run: |
+                  composer config -g github-oauth.github.com "${{ github.token }}"
+                  bash proof/proof/commands.sh "$GITHUB_WORKSPACE/project" "$GITHUB_WORKSPACE/proof/proof"
