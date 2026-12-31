@@ -166,6 +166,35 @@ The setting is not kept in the file. Exponential on the same database goes on as
 deletes such rows. Switch the check off while a migration changes tables: Doctrine rebuilds a changed table, and SQLite
 then deletes the rows that refer to it.
 
+## New tables on an existing MySQL or MariaDB site
+
+MySQL and MariaDB refuse to compare texts of two collations: "Illegal mix of collations". A table that is added to an
+existing site therefore has to follow the tables that are there. The default options of a table, `utf8mb4` with
+`utf8mb4_unicode_520_ci`, are for a new installation.
+
+Two services help with this. Both only read:
+
+- `\Ibexa\Contracts\DoctrineSchema\Database\Collation\SiteCollationReaderInterface` returns the character set and the
+  collation of the names of the content items, from `ibexa_content` or, on a database of Exponential,
+  `ezcontentobject`. It returns `null` on other databases, on an empty one and when they cannot be read: use the default
+  options then. It does so as well for a site in the older `utf8mb3` (`utf8`). New tables in it could not hold emojis,
+  and MySQL and MariaDB can compare its texts with those of `utf8mb4`.
+- `\Ibexa\Contracts\DoctrineSchema\Database\Collation\CollationCheckInterface` lists the tables you name that have another
+  collation, themselves or in a column. It leaves out columns with a binary collation (`_bin`). When the reader returns
+  `null`, nothing is checked and the list is empty.
+
+```php
+$collation = $this->siteCollationReader->read($connection);
+if ($collation !== null) {
+    $table = $table->edit()
+        ->setOptions(array_merge($table->getOptions(), $collation->toTableOptions()))
+        ->create();
+}
+```
+
+The schema builder does not do this by itself. The installer uses it as well, and would take over the collation of
+tables it is about to remove.
+
 ## SQLite databases with a full-text index
 
 Doctrine cannot read a table with a column that has no type, and the tables of a full-text index have such columns. The

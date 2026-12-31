@@ -23,10 +23,13 @@ case $1 in
             cp "$RUNNER_TEMP/original" "$2"
         }
         mutant 'the filter' $L 's/\$this->filter->hide(.*/\$x = 1;/'
-        mutant 'the tables of entities' $L 's/if (in_array(\$tableName, \$entityTables, true))/if (false)/'
+        mutant 'the tables of entities' $L 's/if (in_array(\$tableName, \$ignoredTables, true))/if (false)/'
         mutant 'the end of the filter' $L 's/\$this->filter->showAll();//'
         mutant 'the listener for tables others add' src/bundle/Core/Doctrine/HiddenTablesSchemaListener.php 's/if (!\$this->filter->isActive())/if (true)/'
         mutant 'the other connections' src/bundle/Core/DependencyInjection/Compiler/HidePlatformTablesPass.php 's/array_keys(\$connections)/["default"]/'
+        mutant 'only the tables of the platform' $L 's/\$this->filter->showOnly(.*/\$x = 1;/'
+        mutant 'the filter without the setting' src/bundle/Core/DependencyInjection/Compiler/HidePlatformTablesPass.php "s/if (!\\\$container->hasParameter('doctrine.connections'))/if (\\\$container->getParameter('ibexa.orm.hide_platform_tables') !== true || !\\\$container->hasParameter('doctrine.connections'))/"
+        mutant 'the tables of the file' $L 's/\$names = array_merge(.*/\$x = 1;/'
         mutant 'the names of sequences' $L "s/_%s_seq'/_%s_other'/" 'pgsql*'
         exit $bad ;;
     drop)
