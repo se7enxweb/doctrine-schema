@@ -92,6 +92,21 @@ Schema provided in this way can be imported into Schema object by e.g.:
     }
 ```
 
+## Tables on MySQL and MariaDB
+
+New tables are created with the character set `utf8mb4`, which knows all characters, and the collation
+`utf8mb4_unicode_520_ci`. A project can choose its own options, which then replace all of these:
+
+```yaml
+ibexa_doctrine_schema:
+    tables:
+        options:
+            charset: utf8mb4
+            collate: utf8mb4_unicode_ci
+```
+
+Tables that exist already stay as they are, and no migration is proposed for them.
+
 ## SQLite with several people saving at the same time
 
 A connection to a SQLite file gets a driver of this package. Nothing has to be configured, and connections to MySQL,
