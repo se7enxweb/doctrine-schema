@@ -9,13 +9,14 @@ declare(strict_types=1);
 namespace Ibexa\Contracts\DoctrineSchema\Database\Collation;
 
 use Doctrine\DBAL\Connection;
+use Ibexa\Contracts\DoctrineSchema\Database\DefaultTableOptions;
 
 /**
  * Tells which character set and collation a table needs that is added to an existing site.
  *
  * MySQL and MariaDB refuse to compare texts of two collations ("Illegal mix of collations"). A new table of an existing
  * site therefore has to follow the tables that are there, not the default of the server or of the platform. A new
- * installation has no tables to follow: it uses {@see \Ibexa\Contracts\DoctrineSchema\Database\DefaultTableOptions}.
+ * installation has no tables to follow: it uses {@see DefaultTableOptions}.
  */
 interface SiteCollationReaderInterface
 {
