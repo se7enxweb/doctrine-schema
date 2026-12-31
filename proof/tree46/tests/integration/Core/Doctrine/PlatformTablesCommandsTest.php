@@ -354,7 +354,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
      */
     private function findPlatformNames(string $sql): array
     {
-        preg_match_all('/\b(?:ibexa|ez)[a-z]*_\w+|\bezcontent\w+/i', $sql, $matches);
+        preg_match_all('/\b(?:ibexa_|ez)\w+/i', $sql, $matches);
 
         return array_values(array_unique($matches[0]));
     }
