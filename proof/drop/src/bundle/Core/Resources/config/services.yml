@@ -375,8 +375,12 @@ services:
             $schemaBuilder: '@Ibexa\Contracts\DoctrineSchema\Builder\SchemaBuilderInterface'
             $platformTablesFilter: '@Ibexa\Bundle\Core\Doctrine\PlatformTablesFilter'
 
-    # Gets the tag "doctrine.dbal.schema_filter" with the setting "ibexa.orm.hide_platform_tables"
+    # Both get their tags with the setting "ibexa.orm.hide_platform_tables"
     Ibexa\Bundle\Core\Doctrine\PlatformTablesFilter: ~
+
+    Ibexa\Bundle\Core\Doctrine\HiddenTablesSchemaListener:
+        arguments:
+            $filter: '@Ibexa\Bundle\Core\Doctrine\PlatformTablesFilter'
 
     Ibexa\Bundle\Core\Translation\Policy\PolicyTranslationDefinitionProvider: ~
 

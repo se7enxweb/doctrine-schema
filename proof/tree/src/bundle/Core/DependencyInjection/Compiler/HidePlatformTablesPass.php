@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace Ibexa\Bundle\Core\DependencyInjection\Compiler;
 
+use Doctrine\ORM\Tools\ToolEvents;
+use Ibexa\Bundle\Core\Doctrine\HiddenTablesSchemaListener;
 use Ibexa\Bundle\Core\Doctrine\PlatformTablesFilter;
 use Ibexa\Bundle\Core\EventListener\PlatformTablesCommandListener;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -33,10 +35,16 @@ final class HidePlatformTablesPass implements CompilerPassInterface
         }
 
         $filter = $container->getDefinition(PlatformTablesFilter::class);
+        $listener = $container->getDefinition(HiddenTablesSchemaListener::class);
         /** @var array<string, string> $connections */
         $connections = $container->getParameter('doctrine.connections');
         foreach (array_keys($connections) as $connection) {
             $filter->addTag('doctrine.dbal.schema_filter', ['connection' => $connection]);
+            $listener->addTag('doctrine.event_listener', [
+                'event' => ToolEvents::postGenerateSchema,
+                'connection' => $connection,
+                'priority' => HiddenTablesSchemaListener::PRIORITY,
+            ]);
         }
     }
 }

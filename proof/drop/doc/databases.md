@@ -65,13 +65,13 @@ A live site cannot use these databases yet, with any release. The table shows wh
 
 | Database | What is there | What is missing |
 | --- | --- | --- |
-| SQL Server | A test version: the driver, in `se7enxweb/doctrine-schema` from 6.0.0.4 on, and the changes to the core. It needs a version newer than 6.0.0.6. The tests run on SQL Server 2022 | A complete site is not tested |
+| [SQL Server](database-sqlserver.md) | The driver, in `se7enxweb/doctrine-schema`: use 6.0.0.5 or later. The changes to the core, from version 6.0.0.7 on. The tests of both run on SQL Server 2022 | Tests of `exponential:install` from start to end, and of a complete site |
 | Oracle | The driver, in `se7enxweb/doctrine-schema` from 6.0.0.4 on. Its own tests run on Oracle 18c XE and 23ai Free | The tests of the core on Oracle, which are in the open pull request [#163](https://github.com/se7enxweb/core/pull/163). No release of the platform contains them |
 | [MongoDB](mongodb.md) | A test version: the storage of content, users, URLs and languages, the search, and the installation. It needs a version newer than 6.0.0.6. Tested on MongoDB 5.0 and 8.0 | Some parts of a site still need an SQL database, and [there are limits](mongodb.md#limits) |
 
-`exponential:install` does not work on SQL Server and Oracle in versions up to 6.0.0.6. In newer versions, a test makes a new
+`exponential:install` does not work on SQL Server and Oracle in versions up to 6.0.0.6. For 6.0.0.7, a test makes a new
 installation on SQL Server through the migrations and passes. The command itself is not tested there from start to end. For
-Oracle there is no such test yet.
+Oracle there is no such test in that version.
 
 ## Other lines
 
@@ -153,6 +153,7 @@ ibexa:
   platform are compared. The result and the exit status stay the same.
 - **All other commands** see every table, with or without the setting: those of the platform, its installer and its
   migrations.
+- **The table of the queue,** `ibexa_messenger_messages`, is left out like the others. Symfony keeps waiting jobs there.
 - **A table of the platform that an entity of your project describes** stays in the comparison.
 - **A table of your project without an entity** is treated as before: Doctrine drops it, or writes a migration that does.
   Give it an entity, or leave it out with `schema_filter` in the settings of Doctrine.
@@ -164,9 +165,12 @@ Read every migration before you run it. A `DROP TABLE` or `ALTER TABLE` for a ta
 beginning of its name does not belong into a migration of your project.
 
 `doctrine:schema:drop` removes the tables of your entities, in versions newer than 6.0.0.7 with or without the setting.
-**Up to 6.0.0.7 it removes the tables of the platform too, with all content.** To remove every table on purpose, add
-`--full-database`: `php bin/console doctrine:schema:drop --full-database --force`. If the entity manager has no
-entities, Doctrine removes nothing, even with this option.
+**Up to 6.0.0.7 it removes the tables of the platform too, with all content.**
+
+- **It also removes `ibexa_messenger_messages`, the table of the queue.** Symfony adds this table to those of the
+  entities. It can hold jobs that are still waiting. Let the workers finish them first.
+- **To remove every table on purpose,** run `php bin/console doctrine:schema:drop --full-database --force`. If the entity
+  manager has no entities, Doctrine removes nothing, even with this option.
 
 ## The address of the database
 

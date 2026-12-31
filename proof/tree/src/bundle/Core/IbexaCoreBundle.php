@@ -93,7 +93,7 @@ final class IbexaCoreBundle extends Bundle
         // Priority 1 makes it run before DoctrineBundle's RegisterEventListenersAndSubscribersPass
         // (priority 0), which collects the "doctrine.event_listener" tags this pass adds.
         $container->addCompilerPass(new InjectEntityManagerMappingsPass(), priority: 1);
-        // Before DoctrineBundle's DbalSchemaFilterPass (priority 0), which collects the tags this pass adds
+        // Before the passes for filters and event listeners (priority 0), which collect the tags this pass adds
         $container->addCompilerPass(new HidePlatformTablesPass(), priority: 1);
         $container->addCompilerPass(new SessionConfigurationPass());
         $container->addCompilerPass(new AllowFragmentControllersPass());

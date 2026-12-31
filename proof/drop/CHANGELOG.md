@@ -21,7 +21,8 @@ changes are listed in the `ibexa/core` release notes.
   platform are compared; their result stays the same. See `doc/databases.md`.
 - Changed: `doctrine:schema:drop` removes only the tables of the entities, as on
   the lines 5 and 4.6. It removed those of the platform too, with all content.
-  To remove every table on purpose, run
+  It still removes `ibexa_messenger_messages`, the table of the queue, which can
+  hold waiting jobs: Symfony adds it. To remove every table on purpose, run
   `php bin/console doctrine:schema:drop --full-database --force`.
 
 ## 6.x, up to 6.0.0.7

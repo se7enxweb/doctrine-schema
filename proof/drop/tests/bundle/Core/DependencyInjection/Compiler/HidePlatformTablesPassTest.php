@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Ibexa\Tests\Bundle\Core\DependencyInjection\Compiler;
 
 use Ibexa\Bundle\Core\DependencyInjection\Compiler\HidePlatformTablesPass;
+use Ibexa\Bundle\Core\Doctrine\HiddenTablesSchemaListener;
 use Ibexa\Bundle\Core\Doctrine\PlatformTablesFilter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -20,22 +21,34 @@ final class HidePlatformTablesPassTest extends TestCase
 {
     /**
      * @param array<string, mixed> $parameters
-     * @param array<array<string, string>> $expectedTags
+     * @param string[] $expectedConnections
      */
     #[DataProvider('provideParameters')]
-    public function testEveryConnectionGetsTheFilter(array $parameters, array $expectedTags): void
-    {
+    public function testEveryConnectionGetsTheFilterAndTheListener(
+        array $parameters,
+        array $expectedConnections
+    ): void {
         $container = new ContainerBuilder();
         $container->getParameterBag()->add($parameters);
         $filter = $container->register(PlatformTablesFilter::class);
+        $listener = $container->register(HiddenTablesSchemaListener::class);
 
         (new HidePlatformTablesPass())->process($container);
 
-        self::assertSame($expectedTags, $filter->getTag('doctrine.dbal.schema_filter'));
+        self::assertSame(
+            $expectedConnections,
+            array_column($filter->getTag('doctrine.dbal.schema_filter'), 'connection')
+        );
+        $tags = $listener->getTag('doctrine.event_listener');
+        self::assertSame($expectedConnections, array_column($tags, 'connection'));
+        foreach ($tags as $tag) {
+            self::assertSame('postGenerateSchema', $tag['event']);
+            self::assertLessThan(0, $tag['priority']);
+        }
     }
 
     /**
-     * @return iterable<string, array{array<string, mixed>, array<array<string, string>>}>
+     * @return iterable<string, array{array<string, mixed>, string[]}>
      */
     public static function provideParameters(): iterable
     {
@@ -43,7 +56,7 @@ final class HidePlatformTablesPassTest extends TestCase
 
         yield 'on' => [
             ['ibexa.orm.hide_platform_tables' => true] + $connections,
-            [['connection' => 'default'], ['connection' => 'second']],
+            ['default', 'second'],
         ];
         yield 'off' => [['ibexa.orm.hide_platform_tables' => false] + $connections, []];
         yield 'unknown' => [$connections, []];

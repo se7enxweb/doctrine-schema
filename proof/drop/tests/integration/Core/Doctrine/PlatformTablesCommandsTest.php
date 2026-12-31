@@ -9,10 +9,13 @@ declare(strict_types=1);
 namespace Ibexa\Tests\Integration\Core\Doctrine;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\Persistence\ManagerRegistry;
+use Ibexa\Bundle\Core\Doctrine\HiddenTablesSchemaListener;
 use Ibexa\Bundle\Core\Doctrine\PlatformTablesFilter;
 use Ibexa\Bundle\Core\EventListener\PlatformTablesCommandListener;
 use Ibexa\Contracts\Core\Test\IbexaKernelTestCase;
+use Ibexa\Tests\Integration\Core\Doctrine\Stub\QueueSchemaListener;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -22,6 +25,7 @@ use Symfony\Component\Console\Tester\ApplicationTester;
 /**
  * What the commands of Doctrine do with the tables of the platform, in a project with entities of its own.
  */
+#[CoversClass(HiddenTablesSchemaListener::class)]
 #[CoversClass(PlatformTablesCommandListener::class)]
 #[CoversClass(PlatformTablesFilter::class)]
 #[Group('sql')]
@@ -109,19 +113,67 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
     }
 
     /**
-     * Hidden in the database only, Doctrine would create it once more.
+     * Otherwise Doctrine would not see what is different.
+     *
+     * @param array<string, mixed> $input
      */
-    public function testATableAnEntityDescribesStaysVisible(): void
+    #[DataProvider('provideComparingCommands')]
+    public function testATableAnEntityDescribesStaysVisible(array $input): void
     {
         $this->boot(true);
 
-        $sql = $this->runComparison(self::SHOW_UPDATE + ['--em' => 'bookmark']);
+        $sql = $this->runComparison($input + ['--em' => 'bookmark']);
 
         $names = $this->findPlatformNames($sql);
         self::assertNotSame([], $names);
         foreach ($names as $name) {
             self::assertStringStartsWith('ibexa_content_bookmark', $name, $sql);
         }
+    }
+
+    /**
+     * Symfony adds the table of the queue to those of the entities.
+     *
+     * @param array<string, mixed> $input
+     */
+    #[DataProvider('provideComparingCommands')]
+    public function testATableOfThePlatformAnotherListenerAddsIsNotInTheResult(array $input): void
+    {
+        $this->boot(true);
+        QueueSchemaListener::$isActive = true;
+        try {
+            $sql = $this->runComparison($input);
+        } finally {
+            QueueSchemaListener::$isActive = false;
+        }
+
+        self::assertStringContainsString('CREATE TABLE project_note ', $sql);
+        self::assertSame([], $this->findPlatformNames($sql), $sql);
+    }
+
+    /**
+     * PostgreSQL has such a sequence for each id that was made before the identity columns.
+     *
+     * @param array<string, mixed> $input
+     */
+    #[DataProvider('provideComparingCommands')]
+    public function testSequencesOfThePlatformAreNotInTheResult(array $input): void
+    {
+        $this->boot(true);
+        $connection = $this->getConnection('default');
+        $isPostgreSql = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
+        $connection->beginTransaction();
+        try {
+            if ($isPostgreSql) {
+                $connection->executeStatement('ALTER TABLE ibexa_content_tree ALTER node_id DROP IDENTITY IF EXISTS');
+                $connection->executeStatement('CREATE SEQUENCE IF NOT EXISTS ibexa_content_tree_node_id_seq');
+            }
+            $sql = $this->runComparison($input);
+        } finally {
+            $connection->rollBack();
+        }
+
+        self::assertSame([], $this->findPlatformNames($sql), $sql);
     }
 
     public function testValidationNamesOnlyTheTablesOfTheProject(): void
@@ -174,7 +226,8 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
     {
         $this->boot($isHidden);
         $connection = $this->getConnection('second');
-        $connection->executeStatement('CREATE TABLE ibexa_content (id INTEGER)');
+        // Not the one of the content, which has to have a table with the version next to it
+        $connection->executeStatement('CREATE TABLE ibexa_binary_file (id INTEGER)');
         $connection->executeStatement('CREATE TABLE ' . self::MIGRATIONS_TABLE . ' (version VARCHAR(191))');
 
         $sql = $this->runComparison(['command' => self::DIFF, '--em' => 'second']);

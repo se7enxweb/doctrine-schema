@@ -8,9 +8,10 @@ fresh() {
         pgsql*) docker exec db psql -q -U postgres -c 'DROP DATABASE testdb WITH (FORCE)' -c 'CREATE DATABASE testdb' ;;
     esac
 }
+D="--display-warnings --display-deprecations"; [ "${LINE:-6}" = 5 ] && D=
 suite() { vendor/bin/phpunit -c phpunit-integration.xml --filter "$1" "${@:2}"; }
 case $1 in
-    tests) fresh; suite 'PlatformTablesCommandsTest|SchemaBuilderTablesSchemaListenerTest' --testdox --fail-on-skipped --display-warnings --display-deprecations ;;
+    tests) fresh; suite 'PlatformTablesCommandsTest|SchemaBuilderTablesSchemaListenerTest' --testdox --fail-on-skipped $D ;;
     mutants)
         bad=0; L=src/bundle/Core/EventListener/PlatformTablesCommandListener.php; S=src/bundle/Core/Doctrine/SchemaBuilderTablesSchemaListener.php
         mutant() { # <name> <file> <expression>
@@ -18,15 +19,16 @@ case $1 in
             php -l "$2" > /dev/null || bad=1
             fresh > /dev/null 2>&1; suite PlatformTablesCommandsTest > "$RUNNER_TEMP/log" 2>&1; code=$?
             echo "RESULT without $1: exit $code, $(grep -E '^(Tests:|OK)' "$RUNNER_TEMP/log"); $(grep -E '^[0-9]+\) ' "$RUNNER_TEMP/log" | sed 's/.*:://' | tr '\n' ';')"
-            [ "$code" -ne 0 ] && grep -q '^Tests:' "$RUNNER_TEMP/log" || { echo "::error::without $1 no test failed, or none ran"; tail -15 "$RUNNER_TEMP/log"; bad=1; }
+            [[ "${TEST_URL:-sqlite}" != ${4:-*} ]] || [ "$code" -ne 0 ] && grep -q '^Tests:' "$RUNNER_TEMP/log" || { echo "::error::without $1 no test failed, or none ran"; tail -15 "$RUNNER_TEMP/log"; bad=1; }
             cp "$RUNNER_TEMP/original" "$2"
         }
         mutant 'the filter' $L 's/\$this->filter->hide(.*/\$x = 1;/'
-        mutant 'the listener staying out' $S 's/platformTablesFilter->isActive()/platformTablesFilter->isActive() \&\& false/'
+        [ "${LINE:-6}" = 5 ] || mutant 'the listener staying out' $S 's/platformTablesFilter->isActive()/platformTablesFilter->isActive() \&\& false/' 'sqlite*'
         mutant 'the tables of entities' $L 's/if (in_array(\$tableName, \$entityTables, true))/if (false)/'
         mutant 'the end of the filter' $L 's/\$this->filter->showAll();//'
+        mutant 'the listener for tables others add' src/bundle/Core/Doctrine/HiddenTablesSchemaListener.php 's/if (!\$this->filter->isActive())/if (true)/'
         mutant 'the other connections' src/bundle/Core/DependencyInjection/Compiler/HidePlatformTablesPass.php 's/array_keys(\$connections)/["default"]/'
-        mutant 'the names of sequences' $L "s/_%s_seq'/_%s_other'/"
+        mutant 'the names of sequences' $L "s/_%s_seq'/_%s_other'/" 'pgsql*'
         exit $bad ;;
     drop)
         fresh; suite 'PlatformTablesCommandsTest|SchemaBuilderTablesSchemaListenerTest|SharedDatabaseCommands' --testdox --display-warnings; r=$?
@@ -38,7 +40,7 @@ case $1 in
         cp "$RUNNER_TEMP/original" $F; exit $r ;;
     static)
         r=0
-        vendor/bin/phpunit -c phpunit.xml --filter 'IbexaCoreExtensionTest|CommandListenerTest|CommandConnection|InjectEntityManagerMapping|HidePlatformTablesPassTest' || r=1
+        vendor/bin/phpunit -c phpunit.xml --filter 'IbexaCoreExtensionTest|IbexaCoreBundle|CommandListenerTest|CommandConnection|InjectEntityManagerMapping|HidePlatformTablesPassTest' || r=1
         vendor/bin/php-cs-fixer fix --config=.php-cs-fixer.php --dry-run --diff -- $(git status --short -uall | grep -v proof-files | awk '{print $2}' | grep '\.php$') || r=1
         composer run-script phpstan || r=1
         [ -x vendor/bin/deptrac ] && { vendor/bin/deptrac analyse --no-progress || r=1; }

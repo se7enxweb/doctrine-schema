@@ -12,6 +12,7 @@ use Doctrine\Bundle\MigrationsBundle\DoctrineMigrationsBundle;
 use Ibexa\Bundle\DoctrineSchema\DoctrineSchemaBundle;
 use Ibexa\Bundle\RepositoryInstaller\IbexaRepositoryInstallerBundle;
 use Ibexa\Contracts\Core\Test\IbexaTestKernel;
+use Ibexa\Tests\Integration\Core\Doctrine\Stub\QueueSchemaListener;
 use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -39,6 +40,8 @@ class PlatformTablesTestKernel extends IbexaTestKernel
         parent::loadConfiguration($loader);
 
         $loader->load(function (ContainerBuilder $container): void {
+            $container->register(QueueSchemaListener::class)
+                ->addTag('doctrine.event_listener', ['event' => 'postGenerateSchema']);
             $project = $this->getMapping('Project');
             $container->loadFromExtension('doctrine', [
                 'dbal' => [
