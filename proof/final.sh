@@ -3,7 +3,10 @@
 set -uo pipefail
 cd "$1"; here=$2; core=$4; out=$(mktemp -d); mkdir -p migrations src/Entity; bad=0
 export APP_ENV=dev APP_DEBUG=0 DATABASE_URL="$3" SEARCH_ENGINE=legacy APP_SECRET=0123456789abcdef0123456789abcdef MESSENGER_TRANSPORT_DSN=sync://
-composer update --no-progress > "$out/log" 2>&1 || { tail -40 "$out/log"; exit 1; }
+unset COMPOSER_NO_AUDIT COMPOSER_NO_SECURITY_BLOCKING; env | grep -iE '^COMPOSER_.*(AUDIT|SECURITY)' && exit 1
+echo "RESULT $(composer --version 2>/dev/null | head -1)"; echo "RESULT exceptions in the project: $(jq -c '{audit: .config.audit, policy: .config.policy}' composer.json)"
+composer update --no-progress > "$out/log" 2>&1 || { echo "::error::composer update"; tail -60 "$out/log"; exit 1; }
+composer audit --format=json > "$out/audit" 2> "$out/err"; echo "RESULT composer audit: exit $?, advisories $(jq -c '[.advisories|if type=="object" then .[] else empty end|if type=="object" then .[] else .[] end|(.packageName+" "+.advisoryId+" "+(.cve//"-"))]' "$out/audit" 2>/dev/null || head -c 300 "$out/audit"), ignored $(jq -c '[(."ignored-advisories"//{})|if type=="object" then .[] else empty end|.[]|(.packageName+" "+.advisoryId)]' "$out/audit" 2>/dev/null)"
 v=$(find -L vendor -path '*/src/bundle/Core/IbexaCoreBundle.php' 2>/dev/null | head -1); v=${v%/src/bundle/*}; [ -n "$v" ] || { echo "::error::no core"; ls vendor vendor/se7enxweb | head -150; exit 1; }
 say() { echo "RESULT $*"; }
 say "core $(jq -r --arg n "${v#vendor/}" '.packages[]|select(.name==$n)|.version' composer.lock) in $v, replaced by the branch"

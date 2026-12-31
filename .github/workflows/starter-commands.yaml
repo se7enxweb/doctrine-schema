@@ -14,7 +14,7 @@ jobs:
         timeout-minutes: 30
         strategy:
             fail-fast: false
-            max-parallel: 4
+            max-parallel: 3
             matrix:
                 p:
                     - { repository: exponential-platform-v4x-dxp-skeleton, ref: '4.6', core: "4.6" }
@@ -39,6 +39,8 @@ jobs:
                   extensions: gd, intl, xsl, pdo_sqlite, sqlite3, pdo_mysql, pdo_pgsql, curl, mbstring, zip, sodium
                   ini-values: memory_limit=-1
                   tools: composer:v2
+            - name: The security check of Composer stays on, setup-php switches it off
+              run: echo 'COMPOSER_NO_AUDIT=0' >> "$GITHUB_ENV"
             - uses: actions/setup-node@v4
               with: { node-version: '24' }
             - name: Start the database
@@ -50,7 +52,6 @@ jobs:
             - name: Commands
               env:
                   COMPOSER_NO_INTERACTION: 1
-                  COMPOSER_NO_AUDIT: 0
               run: |
                   composer config -g github-oauth.github.com "${{ github.token }}"
                   bash proof/proof/final.sh "$GITHUB_WORKSPACE/project" "$GITHUB_WORKSPACE/proof/proof" "${{ matrix.db.url }}" "$GITHUB_WORKSPACE/core"
