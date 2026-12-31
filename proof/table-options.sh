@@ -23,11 +23,11 @@ run() { # <state> <name> <command...>: output and generated files, without the t
     if [ "$code" != 0 ]; then echo "::error::$state: $* ended with $code"; tail -n 15 "$out/$name.err"; fail=1; fi
 }
 state() {
-    run "$1" schema-update doctrine:schema:update --dump-sql
-    run "$1" schema-update-complete doctrine:schema:update --dump-sql --complete
+    run "$1" schema-update doctrine:schema:update --dump-sql --em=default
+    run "$1" schema-update-complete doctrine:schema:update --dump-sql --complete --em=default
     run "$1" dump-sql-compare ibexa:doctrine:schema:dump-sql --compare
     run "$1" platform-migrations-diff ibexa:doctrine:migrations:diff --allow-empty-diff
-    run "$1" migrations-diff doctrine:migrations:diff --allow-empty-diff
+    run "$1" migrations-diff doctrine:migrations:diff --allow-empty-diff --em=default
 }
 
 echo "== a project without the section of the table options"
