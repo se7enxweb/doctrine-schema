@@ -42,10 +42,9 @@ class PlatformTablesTestKernel extends IbexaTestKernel
         $loader->load(function (ContainerBuilder $container): void {
             $container->register(QueueSchemaListener::class)
                 ->addTag('doctrine.event_listener', ['event' => 'postGenerateSchema']);
-            // The commands print before the services of the session are made
-            $container->loadFromExtension('framework', [
-                'session' => ['storage_factory_id' => 'session.storage.factory.mock_file'],
-            ]);
+            // Symfony makes the handler of the session when Doctrine builds a schema, and the one for files is too late then:
+            // the test has printed something already
+            $container->setParameter('ibexa.session.handler_id', 'session.handler.native');
             $project = $this->getMapping('Project');
             $container->loadFromExtension('doctrine', [
                 'dbal' => [

@@ -101,9 +101,9 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
     }
 
     /**
-     * @dataProvider provideComparingCommands
-     *
      * Doctrine drops a table that no entity describes. That it is one of the project is nothing the platform can know.
+     *
+     * @dataProvider provideComparingCommands
      *
      * @param array<string, mixed> $input
      */
@@ -119,9 +119,9 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
     }
 
     /**
-     * @dataProvider provideComparingCommands
-     *
      * Otherwise Doctrine would not see what is different.
+     *
+     * @dataProvider provideComparingCommands
      *
      * @param array<string, mixed> $input
      */
@@ -139,9 +139,9 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
     }
 
     /**
-     * @dataProvider provideComparingCommands
-     *
      * Symfony adds the table of the queue to those of the entities.
+     *
+     * @dataProvider provideComparingCommands
      *
      * @param array<string, mixed> $input
      */
@@ -160,9 +160,9 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
     }
 
     /**
-     * @dataProvider provideComparingCommands
-     *
      * PostgreSQL has a sequence for each id. Doctrine takes one the table does not use for one of its own.
+     *
+     * @dataProvider provideComparingCommands
      *
      * @param array<string, mixed> $input
      */

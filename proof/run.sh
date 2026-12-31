@@ -8,7 +8,7 @@ fresh() {
         pgsql*) docker exec db psql -q -U postgres -c 'DROP DATABASE testdb WITH (FORCE)' -c 'CREATE DATABASE testdb' ;;
     esac
 }
-D="--display-warnings --display-deprecations"; [ "${LINE:-6}" = 5 ] && D=
+D="--display-warnings --display-deprecations"; [ "${LINE:-6}" = 6 ] || D=
 suite() { vendor/bin/phpunit -c phpunit-integration.xml --filter "$1" "${@:2}"; }
 case $1 in
     tests) fresh; suite 'PlatformTablesCommandsTest|SchemaBuilderTablesSchemaListenerTest' --testdox --fail-on-skipped $D ;;

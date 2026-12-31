@@ -48,7 +48,7 @@ final class HiddenTablesSchemaListenerTest extends TestCase
             $schema->createTable($name)->addColumn('id', 'integer');
             $schema->createSequence($name . '_id_seq');
         }
-        $args = new GenerateSchemaEventArgs($this->createStub(EntityManagerInterface::class), $schema);
+        $args = new GenerateSchemaEventArgs(self::createStub(EntityManagerInterface::class), $schema);
 
         (new HiddenTablesSchemaListener($this->filter))->postGenerateSchema($args);
 

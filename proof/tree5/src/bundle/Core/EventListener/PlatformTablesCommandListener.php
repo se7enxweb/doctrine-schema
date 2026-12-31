@@ -158,7 +158,7 @@ final readonly class PlatformTablesCommandListener implements EventSubscriberInt
         foreach ($entityManager->getMetadataFactory()->getAllMetadata() as $metadata) {
             $tables[] = strtolower($metadata->getTableName());
             foreach ($metadata->getAssociationMappings() as $mapping) {
-                if ($mapping['type'] === ClassMetadataInfo::MANY_TO_MANY && $mapping['isOwningSide']) {
+                if ($mapping['type'] === ClassMetadataInfo::MANY_TO_MANY && isset($mapping['joinTable']['name'])) {
                     $tables[] = strtolower($mapping['joinTable']['name']);
                 }
             }
