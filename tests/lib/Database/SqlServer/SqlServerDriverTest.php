@@ -90,6 +90,43 @@ final class SqlServerDriverTest extends TestCase
         }
     }
 
+    /**
+     * An export of the same database has to look the same every time.
+     */
+    public function testTablesColumnsAndForeignKeysHaveAFixedOrder(): void
+    {
+        $connection = $this->getConnection();
+        $names = ['ds_order_c', 'ds_order_a', 'ds_order_b'];
+        $connection->executeStatement(
+            'CREATE TABLE ds_order_c (z INT, a INT, m INT,'
+            . ' CONSTRAINT ds_order_2 FOREIGN KEY (z) REFERENCES ds_parent (id),'
+            . ' CONSTRAINT ds_order_1 FOREIGN KEY (a) REFERENCES ds_parent (id))'
+        );
+        $connection->executeStatement('CREATE TABLE ds_order_a (id INT)');
+        $connection->executeStatement('CREATE TABLE ds_order_b (id INT)');
+        try {
+            $schemaManager = $connection->createSchemaManager();
+            $tables = [];
+            foreach ($schemaManager->listTables() as $table) {
+                $tables[$table->getName()] = $table;
+            }
+
+            self::assertSame($schemaManager->listTableNames(), array_keys($tables));
+            self::assertSame(
+                ['ds_order_a', 'ds_order_b', 'ds_order_c'],
+                array_values(array_intersect(array_keys($tables), $names))
+            );
+            foreach ([$tables['ds_order_c'], $schemaManager->introspectTable('dbo.ds_order_c')] as $table) {
+                self::assertSame(['z', 'a', 'm'], array_keys($table->getColumns()));
+                self::assertSame(['ds_order_1', 'ds_order_2'], array_keys($table->getForeignKeys()));
+            }
+        } finally {
+            foreach ($names as $name) {
+                $connection->executeStatement("DROP TABLE $name");
+            }
+        }
+    }
+
     public function testDriverAndPlatform(): void
     {
         $connection = $this->getConnection();

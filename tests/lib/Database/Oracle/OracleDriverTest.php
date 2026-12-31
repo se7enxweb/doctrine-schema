@@ -16,6 +16,7 @@ use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Exception\TransactionRolledBack;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Tools\DsnParser;
 use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\DatabaseCapabilitiesResolver;
 use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\OracleCapabilities;
@@ -591,6 +592,32 @@ final class OracleDriverTest extends TestCase
         $connection->executeStatement($capabilities->getForeignKeyChecksSql(true) ?? '');
 
         self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_child'));
+    }
+
+    /**
+     * An export of the same database has to look the same every time.
+     */
+    public function testTablesAreReadInTheOrderOfTheirNames(): void
+    {
+        $connection = $this->getConnection();
+        $names = ['ds_order_c', 'ds_orderx', 'ds_order_a', 'ds_order_b'];
+        foreach ($names as $name) {
+            $connection->executeStatement("CREATE TABLE $name (id NUMBER(10))");
+        }
+        try {
+            $schemaManager = $connection->createSchemaManager();
+            $tables = array_map(static fn (Table $table): string => $table->getName(), $schemaManager->listTables());
+
+            self::assertSame($schemaManager->listTableNames(), $tables);
+            self::assertSame(
+                ['ds_orderx', 'ds_order_a', 'ds_order_b', 'ds_order_c'],
+                array_values(array_intersect($tables, $names))
+            );
+        } finally {
+            foreach ($names as $name) {
+                $connection->executeStatement("DROP TABLE $name PURGE");
+            }
+        }
     }
 
     public function testTableOthersPointToIsNotDropped(): void

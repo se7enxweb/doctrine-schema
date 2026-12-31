@@ -61,6 +61,24 @@ final class OracleSchemaManager extends DoctrineOracleSchemaManager
     }
 
     /**
+     * In the order ORDER BY TABLE_NAME gives, as Doctrine DBAL 4 does it. Doctrine DBAL 3 sorts by the position of the
+     * column only, and the same database could be exported in another order the next time.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    protected function fetchTableColumnsByTable(string $databaseName): array
+    {
+        $columns = parent::fetchTableColumnsByTable($databaseName);
+        uksort(
+            $columns,
+            // Oracle has the names in capitals: "_" comes behind the letters
+            static fn (string $a, string $b): int => strcmp(strtoupper($a), strtoupper($b)) ?: strcmp($a, $b)
+        );
+
+        return $columns;
+    }
+
+    /**
      * @param array<string, mixed> $table
      */
     protected function _getPortableTableDefinition($table): string
