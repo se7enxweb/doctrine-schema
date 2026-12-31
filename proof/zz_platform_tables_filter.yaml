@@ -1,5 +1,7 @@
 services:
-    App\PlatformTablesFilter:
+    # not the name of the class: the project registers everything in src/ under that
+    platform_tables_filter:
+        class: App\PlatformTablesFilter
         autowire: false
         autoconfigure: false
         arguments:

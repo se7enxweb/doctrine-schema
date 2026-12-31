@@ -17,15 +17,14 @@ jobs:
             max-parallel: 4
             matrix:
                 p:
-                    - { repository: exponential-platform-dxp-starter, ref: main }
-                    - { repository: exponential-platform-dxp-starter, ref: 2.x }
-                    - { repository: exponential-platform-nexus-starter, ref: main }
-                    - { repository: exponential-platform-nexus-starter, ref: 1.x }
-                    - { repository: exponential-platform-nexus-starter, ref: 2.x }
-                    - { repository: exponential-platform-legacy-starter, ref: main }
-                    - { repository: exponential-platform-v4x-dxp-skeleton, ref: '4.6' }
-                    - { repository: exponential-platform-dxp-skeleton, ref: 5.x }
-                    - { repository: exponential-platform-dxp-skeleton, ref: 6.x }
+                    - { repository: exponential-platform-dxp-starter, ref: main, mode: all }
+                    - { repository: exponential-platform-dxp-starter, ref: 2.x, mode: all }
+                    - { repository: exponential-platform-v4x-dxp-skeleton, ref: '4.6', mode: all }
+                    - { repository: exponential-platform-dxp-skeleton, ref: 6.x, mode: all }
+                    - { repository: exponential-platform-nexus-starter, ref: main, mode: generate }
+                    - { repository: exponential-platform-nexus-starter, ref: 1.x, mode: generate }
+                    - { repository: exponential-platform-nexus-starter, ref: 2.x, mode: generate }
+                    - { repository: exponential-platform-legacy-starter, ref: main, mode: generate }
         steps:
             - uses: actions/checkout@v7
               with: { path: proof }
@@ -46,4 +45,4 @@ jobs:
                   COMPOSER_NO_AUDIT: 0
               run: |
                   composer config -g github-oauth.github.com "${{ github.token }}"
-                  bash proof/proof/commands.sh "$GITHUB_WORKSPACE/project" "$GITHUB_WORKSPACE/proof/proof"
+                  bash proof/proof/commands.sh "$GITHUB_WORKSPACE/project" "$GITHUB_WORKSPACE/proof/proof" ${{ matrix.p.mode }}

@@ -13,6 +13,15 @@ say() { echo "RESULT $*"; }
 say "default entity manager: $(php bin/console debug:container --parameter=doctrine.default_entity_manager --format=json 2>/dev/null | tr -d '\n ')"
 say "packages: $(jq -r '[.packages[]|select(.name|test("^doctrine/(orm|migrations|dbal)$"))|.name+" "+.version]|join(", ")' composer.lock)"
 say "start: $(php "$here/tables.php" "$db")"
+if [ "${3:-}" = generate ]; then
+    touch "$out/m"; sleep 1.1; php bin/console doctrine:migrations:generate --no-interaction > "$out/log" 2>&1; code=$?
+    f=$(find migrations src/Migrations -name 'Version*.php' -newer "$out/m" 2>/dev/null | head -1); say "generate: exit $code, $f"
+    php -r '$f = $argv[1]; $s = preg_replace("/(function up\(.*?\{\n)/s", "$1        \$this->addSql(\"CREATE TABLE app_note (id INTEGER NOT NULL PRIMARY KEY, title VARCHAR(255) NOT NULL)\");\n", file_get_contents($f), 1); file_put_contents($f, $s);' "$f"; sed -n '/function up(/,/^    }/p' "$f"; php -l "$f"
+    php bin/console cache:clear > /dev/null 2>&1
+    php bin/console doctrine:migrations:migrate --dry-run --no-interaction > "$out/log" 2>&1; say "migrate --dry-run: exit $?, $(php "$here/tables.php" "$db")"
+    php bin/console doctrine:migrations:migrate --no-interaction > "$out/log" 2>&1; say "migrate: exit $?, $(php "$here/tables.php" "$db")"; tail -4 "$out/log"
+    exit 0
+fi
 last=
 diffcmd() { # <label> <arguments...>
     local label=$1 code=0 f; shift; touch "$out/m"; sleep 1.1
@@ -29,6 +38,7 @@ diffcmd "documented command" doctrine:migration:diff
 diffcmd "with --em" doctrine:migrations:diff --em=default
 diffcmd "with --em and filter" doctrine:migrations:diff --em=default --filter-expression='/^app_/'
 [ -n "$last" ] && { echo "--- the generated migration"; sed -n '/function up(/,/^}/p' "$last"; mv "$last" "$origin"; }
+php bin/console cache:clear > /dev/null 2>&1 # migrations can be services
 php bin/console doctrine:migrations:migrate --dry-run --no-interaction > "$out/log" 2>&1; say "migrate --dry-run: exit $?, $(php "$here/tables.php" "$db")"
 php bin/console doctrine:migrations:migrate --allow-no-migration --no-interaction > "$out/log" 2>&1; say "migrate: exit $?, $(php "$here/tables.php" "$db")"
 tail -4 "$out/log"
@@ -48,6 +58,7 @@ platform without
 echo "== the prototype of the cure"
 cp "$here/PlatformTablesFilter.php" src/; cp "$here/zz_platform_tables_filter.yaml" config/packages/
 php bin/console cache:clear --no-interaction > "$out/log" 2>&1 || { tail -30 "$out/log"; exit 1; }
+php bin/console debug:container platform_tables_filter --no-ansi 2>/dev/null | head -20
 diffcmd "cure: diff" doctrine:migrations:diff --allow-empty-diff
 diffcmd "cure: diff --em" doctrine:migrations:diff --em=default --allow-empty-diff
 sed -i 's/missing/other/' src/Entity/Note.php; php bin/console cache:clear > /dev/null 2>&1
