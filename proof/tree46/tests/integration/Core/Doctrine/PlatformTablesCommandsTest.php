@@ -342,6 +342,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
             $sql = $this->runComparison(['command' => self::PLATFORM_SQL, '--compare' => true, 'file' => $file]);
 
             self::assertStringContainsString('added_column', $sql);
+            self::assertMatchesRegularExpression('/DROP TABLE (IF EXISTS )?ezcontentobject\b/', $sql);
             self::assertSame([], $this->findNewTables($sql), $sql);
         });
         unlink($file);

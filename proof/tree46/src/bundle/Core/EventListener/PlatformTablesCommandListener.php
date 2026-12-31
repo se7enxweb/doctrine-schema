@@ -62,7 +62,7 @@ final class PlatformTablesCommandListener implements EventSubscriberInterface
 
     /**
      * @param ContainerInterface $locator has "doctrine", "platform_connection" and, with the bundle of the schema,
-     *        "schema_builder". Most commands do not need them.
+     *        "schema_builder" and "schema_importer". Most commands do not need them.
      */
     public function __construct(
         ContainerInterface $locator,
@@ -146,7 +146,8 @@ final class PlatformTablesCommandListener implements EventSubscriberInterface
             return;
         }
 
-        $names = $this->getNames($schemaBuilder->buildSchema());
+        // The builder keeps the tables and would add those of a file to them, so the one of the command stays unused
+        $names = $this->getNames((clone $schemaBuilder)->buildSchema());
         $expression = $command === self::PLATFORM_DIFF ? $input->getOption('filter-expression') : null;
         if ($expression !== null) {
             if ($this->areOtherTablesCompared($names, $command, $input, $expression)) {
@@ -163,7 +164,7 @@ final class PlatformTablesCommandListener implements EventSubscriberInterface
         if ($file !== null) {
             try {
                 // Compared instead of the tables of the platform
-                $names = array_merge($names, $this->getNames($schemaBuilder->importSchemaFromFile($file)));
+                $names = array_merge($names, $this->getNames($this->locator->get('schema_importer')->importFromFile($file)));
             } catch (Throwable $e) {
                 // The command itself tells best what is wrong
             }

@@ -31,6 +31,7 @@ case $1 in
         mutant 'only the tables of the platform' $L 's/\$this->filter->showOnly(.*/\$x = 1;/'
         mutant 'the filter without the setting' src/bundle/Core/DependencyInjection/Compiler/HidePlatformTablesPass.php "s/if (!\\\$container->hasParameter('doctrine.connections'))/if (\\\$container->getParameter('ibexa.orm.hide_platform_tables') !== true || !\\\$container->hasParameter('doctrine.connections'))/"
         mutant 'the tables of the file' $L 's/\$names = array_merge(.*/\$x = 1;/'
+        [ "${LINE:-6}" = 6 ] || mutant 'a builder of its own' $L 's/(clone \$schemaBuilder)/$schemaBuilder/'
         mutant 'the names of sequences' $L "s/_%s_seq'/_%s_other'/" 'pgsql*'
         exit $bad ;;
     drop)
