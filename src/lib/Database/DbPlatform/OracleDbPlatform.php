@@ -206,9 +206,12 @@ final class OracleDbPlatform extends OraclePlatform implements DbPlatformInterfa
 
     private function isText(Type $type): bool
     {
+        // Decimals are bound as texts too, and have no declaration without a precision and a scale
+        $column = ['length' => 1, 'precision' => 1, 'scale' => 0];
+
         return $type instanceof JsonType || (
             $type->getBindingType() === ParameterType::STRING
-            && preg_match('/^(?:N?VARCHAR2|N?CHAR|N?CLOB)\b/', $type->getSQLDeclaration(['length' => 1], $this)) === 1
+            && preg_match('/^(?:N?VARCHAR2|N?CHAR|N?CLOB)\b/', $type->getSQLDeclaration($column, $this)) === 1
         );
     }
 
