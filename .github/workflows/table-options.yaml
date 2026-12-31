@@ -1,0 +1,71 @@
+name: Table options in real projects
+
+# Compares what the commands propose for a site whose tables are in "utf8", before and after the new default.
+on:
+    push:
+        branches: [ proof-table-options ]
+
+permissions:
+    contents: read
+
+jobs:
+    compare:
+        name: Line ${{ matrix.line.name }}, ${{ matrix.image }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix:
+                line:
+                    - { name: '5', repository: se7enxweb/exponential-platform-dxp-starter, ref: main, install: 'ibexa:install' }
+                    - { name: '4.6', repository: se7enxweb/exponential-platform-v4x-dxp-skeleton, ref: '4.6', install: 'exponential:install' }
+                image: [ 'mysql:8.0', 'mariadb:11.4' ]
+        env:
+            DB: exponential
+            DATABASE_CHARSET: utf8mb4
+            DATABASE_COLLATION: utf8mb4_unicode_520_ci
+            APP_ENV: prod
+            APP_DEBUG: 0
+            MESSENGER_TRANSPORT_DSN: sync://
+            SEARCH_ENGINE: legacy
+            COMPOSER_NO_INTERACTION: 1
+            INSTALL_COMMAND: ${{ matrix.line.install }}
+        steps:
+            - uses: actions/checkout@v7
+              with: { path: proof }
+            - uses: actions/checkout@v7
+              with: { repository: '${{ matrix.line.repository }}', ref: '${{ matrix.line.ref }}', path: project }
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: '8.4'
+                  coverage: none
+                  extensions: gd, intl, xsl, pdo_mysql, pdo_sqlite, curl, mbstring, zip, sodium
+                  ini-values: memory_limit=-1
+                  tools: composer:v2
+            - name: Start the database
+              run: |
+                  image='${{ matrix.image }}'
+                  docker run -d --name db -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=$DB $image
+                  case $image in mysql*) c=mysql; v=8.0.40;; *) c=mariadb; v=mariadb-11.4.0;; esac
+                  for i in $(seq 1 90); do docker exec db $c -h127.0.0.1 -uroot -proot -e 'SELECT VERSION()' && break; sleep 2; done
+                  echo "CLIENT=docker exec db $c -h127.0.0.1 -uroot -proot" >> "$GITHUB_ENV"
+                  echo "DATABASE_URL=mysql://root:root@127.0.0.1:3306/$DB?serverVersion=$v&charset=utf8mb4" >> "$GITHUB_ENV"
+                  echo "APP_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+            - name: Install the packages (default security blocking)
+              if: matrix.line.name == '4.6'
+              working-directory: project
+              env:
+                  COMPOSER_NO_AUDIT: 0
+              run: |
+                  composer config -g github-oauth.github.com "${{ github.token }}"
+                  composer update --no-progress
+            - name: Versions
+              working-directory: project
+              run: jq -r '.packages[]|select(.name|test("^doctrine/(dbal|orm|migrations)$|se7enxweb/(doctrine-|exponential-platform-dxp-core|core$)"))|"\(.name) \(.version)"' composer.lock
+            - name: Compare
+              run: bash proof/proof/table-options.sh "$GITHUB_WORKSPACE/project" "$GITHUB_WORKSPACE/proof/proof/${{ matrix.line.name }}" "$CLIENT"
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: result-${{ matrix.line.name }}-${{ strategy.job-index }}
+                  path: result
