@@ -149,11 +149,15 @@ final class SqlServerConnection implements ServerInfoAwareConnection
             $rows = $names === [] ? [] : $this->readRows($statement);
 
             $lastRows = [];
+            $insertCount = null;
             // an error in a later statement of the batch only shows when it is asked for
             while ($this->readNextResult($statement)) {
                 // behind the rows of an OUTPUT comes a result without columns, the number of rows
                 if ($isInsert && sqlsrv_num_fields($statement) > 0) {
                     $lastRows = $this->readRows($statement);
+                } elseif ($isInsert && ($count = sqlsrv_rows_affected($statement)) !== false && $count >= 0) {
+                    // the counts of a trigger come first, the one of the INSERT is the last
+                    $insertCount = $count;
                 }
             }
 
@@ -162,7 +166,7 @@ final class SqlServerConnection implements ServerInfoAwareConnection
                 $this->lastInsertId = is_int($id) ? $id : null;
             }
 
-            return new SqlServerResult($names, $rows, $names === [] ? $rowCount : count($rows));
+            return new SqlServerResult($names, $rows, $insertCount ?? ($names === [] ? $rowCount : count($rows)));
         } finally {
             sqlsrv_free_stmt($statement);
         }
