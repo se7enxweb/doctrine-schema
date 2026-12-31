@@ -141,22 +141,22 @@ final class SqlServerConnection implements ServerInfoAwareConnection
 
         try {
             $rowCount = max(0, (int)sqlsrv_rows_affected($statement));
-            if ($isInsert) {
-                $this->readNextResult($statement);
-                $id = $this->readRows($statement)[0][0] ?? null;
-                $this->lastInsertId = is_int($id) ? $id : null;
-
-                return new SqlServerResult([], [], $rowCount);
-            }
-
             $names = array_map(
                 static fn (array $field): string => $columnNames[$field['Name']] ?? (string)$field['Name'],
                 array_values(sqlsrv_field_metadata($statement) ?: [])
             );
+            // an INSERT has some with OUTPUT
             $rows = $names === [] ? [] : $this->readRows($statement);
-            // an error in a later statement of the batch only shows when it is asked for
-            while ($this->readNextResult($statement)) {
-                continue;
+
+            if ($isInsert) {
+                $this->readNextResult($statement);
+                $id = $this->readRows($statement)[0][0] ?? null;
+                $this->lastInsertId = is_int($id) ? $id : null;
+            } else {
+                // an error in a later statement of the batch only shows when it is asked for
+                while ($this->readNextResult($statement)) {
+                    continue;
+                }
             }
 
             return new SqlServerResult($names, $rows, $names === [] ? $rowCount : count($rows));

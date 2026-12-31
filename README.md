@@ -271,6 +271,10 @@ is not released for it yet. It uses the PHP extension `sqlsrv` and Microsoft's O
 - Any version of SQL Server other than 2022.
 - Azure SQL Database and Azure SQL Managed Instance.
 
+### An INSERT with OUTPUT
+
+SQL Server refuses such a statement when it gives `NULL` for the id. Leave the column of the id out instead.
+
 ### Indexed texts take at most 840 characters
 
 SQL Server cannot index a text without a length, and an index entry takes at most 1,700 bytes. A text that is part of an
