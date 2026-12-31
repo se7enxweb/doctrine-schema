@@ -1,5 +1,5 @@
 parameters:
-    ibexa.schema.default_table_options: []
+    ibexa.schema.default_table_options: !php/const Ibexa\Contracts\DoctrineSchema\Database\DefaultTableOptions::AS_ARRAY
 
 services:
     _defaults:
