@@ -155,7 +155,8 @@ final readonly class PlatformTablesCommandListener implements EventSubscriberInt
                 // Compared instead of the tables of the platform
                 $names = array_merge($names, $this->getNames($this->locator->get('schema_importer')->importFromFile($file)));
             } catch (Throwable) {
-                // The command itself tells best what is wrong
+                // The command itself tells best what is wrong. If it can read the file, no table of it may be missing.
+                return;
             }
         }
 

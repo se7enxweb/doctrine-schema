@@ -44,6 +44,12 @@ case $1 in
         cp "$RUNNER_TEMP/original" $F; exit $r ;;
     static)
         r=0
+        F=src/bundle/Core/EventListener/PlatformTablesCommandListener.php; cp $F "$RUNNER_TEMP/original"
+        sed -i '/If it can read the file/{n;s/return;/$x = 1;/}' $F; cmp -s $F "$RUNNER_TEMP/original" && r=1
+        vendor/bin/phpunit -c phpunit.xml --filter PlatformTablesCommandListenerTest > "$RUNNER_TEMP/log" 2>&1; code=$?
+        echo "RESULT without the end for a missing importer: exit $code, $(grep -E '^(Tests:|OK)' "$RUNNER_TEMP/log"); $(grep -E '^[0-9]+\) ' "$RUNNER_TEMP/log")"
+        [ "$code" -ne 0 ] && grep -q '^Tests:' "$RUNNER_TEMP/log" || r=1
+        cp "$RUNNER_TEMP/original" $F
         vendor/bin/phpunit -c phpunit.xml --filter 'IbexaCoreExtensionTest|IbexaCoreBundle|CommandListenerTest|CommandConnection|InjectEntityManagerMapping|HidePlatformTablesPassTest|HiddenTablesSchemaListenerTest' || r=1
         vendor/bin/php-cs-fixer fix --config=.php-cs-fixer.php --dry-run --diff -- $(git status --short -uall | grep -v proof-files | awk '{print $2}' | grep '\.php$') || r=1
         composer run-script phpstan || r=1

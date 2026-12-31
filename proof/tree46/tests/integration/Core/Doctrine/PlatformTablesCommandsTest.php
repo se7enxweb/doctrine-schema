@@ -348,6 +348,17 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
         unlink($file);
     }
 
+    public function testTheCommandReportsAFileItCannotRead(): void
+    {
+        $this->boot(false);
+
+        $this->runWithEvents(['command' => self::PLATFORM_SQL, '--compare' => true, 'file' => 'missing-tables.yaml']);
+
+        self::assertNotSame(0, $this->tester->getStatusCode());
+        self::assertStringContainsString('missing-tables.yaml', $this->tester->getErrorOutput());
+        self::assertStringNotContainsString('TABLE', $this->tester->getDisplay());
+    }
+
     /**
      * The commands of the platform and its installer need all tables.
      */

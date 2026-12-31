@@ -36,5 +36,8 @@ the setting. **Up to 4.6.33.9 their result can contain `DROP TABLE` for the tabl
 `--filter-expression` of `ibexa:doctrine:migrations:diff` replaces this too. If the expression matches other tables, a
 warning says so.
 
+A table that only an older version of the platform had is left out too, so these commands do not propose to remove it. That
+is up to the migrations of the platform. So far they remove none.
+
 `doctrine:schema:drop` removes the tables of your entities, with or without the setting. With `--full-database` it removes
 every table, with all content.

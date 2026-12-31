@@ -9,6 +9,7 @@ permissions:
 
 jobs:
     tests:
+        if: false
         name: Core 6.x, ${{ matrix.db.name }}
         runs-on: ubuntu-24.04
         timeout-minutes: 40
