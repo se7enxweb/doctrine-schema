@@ -1,0 +1,6 @@
+tables:
+    TABLE:
+        id:
+            id: { type: integer, nullable: false, options: { autoincrement: true } }
+        fields:
+            name: { type: string, nullable: false, length: 100 }

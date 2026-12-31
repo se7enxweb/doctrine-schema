@@ -1,0 +1,39 @@
+name: Collation of new tables
+
+on:
+    push:
+        branches: [ proof-collation-6.x ]
+
+permissions:
+    contents: read
+
+jobs:
+    collation:
+        name: Collation with the options of the recipe
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        env:
+            COMPOSER_ROOT_VERSION: 6.0.x-dev
+            COMPOSER_NO_INTERACTION: 1
+        steps:
+            - uses: actions/checkout@v7
+            - uses: shivammathur/setup-php@v2
+              with: { php-version: '8.5', coverage: none, extensions: pdo_mysql, tools: 'composer:v2' }
+            - run: composer update --no-dev --no-progress
+            - run: composer show doctrine/dbal | head -5
+            - name: Try every server
+              run: |
+                  failed=0
+                  for image in mysql:8.0 mysql:8.4 mariadb:10.11 mariadb:11.8; do
+                      echo "=================== $image"
+                      docker run -d --name db -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root -e MARIADB_ROOT_PASSWORD=root "$image" > /dev/null
+                      ready=0
+                      for i in $(seq 1 90); do
+                          php -r 'try { new PDO("mysql:host=127.0.0.1", "root", "root"); } catch (Throwable) { exit(1); }' && { ready=1; break; }
+                          sleep 2
+                      done
+                      [ "$ready" = 1 ] || { echo "no server"; failed=1; }
+                      php proof/proof.php || failed=1
+                      docker rm -f db > /dev/null
+                  done
+                  exit "$failed"
