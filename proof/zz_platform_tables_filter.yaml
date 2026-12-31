@@ -1,0 +1,10 @@
+services:
+    App\PlatformTablesFilter:
+        autowire: false
+        autoconfigure: false
+        arguments:
+            - !service_closure '@Ibexa\Contracts\DoctrineSchema\Builder\SchemaBuilderInterface'
+            - !service_closure '@doctrine'
+        tags:
+            - { name: doctrine.dbal.schema_filter }
+            - { name: kernel.event_listener, event: console.command, method: onConsoleCommand, priority: 32 }

@@ -22,12 +22,13 @@ diffcmd() { # <label> <arguments...>
     # only up(), down() creates the dropped tables again
     sed -n '/function up(/,/function down(/p' "$f" > "$out/up"
     say "$label: exit $code, DROP TABLE of platform tables $(grep -cE 'DROP TABLE .?(ez|ibexa_)' "$out/up"), all statements $(grep -c addSql "$out/up"), app_note $(grep -c 'CREATE TABLE app_note' "$out/up")"
-    last="$out/$(basename "$f")"; mv "$f" "$last"
+    last="$out/$(basename "$f")"; origin="$f"; mv "$f" "$last"
+    if [ "$label" = "with --em" ] || [[ "$label" = cure* ]]; then echo "--- $label"; grep -oE "(CREATE|DROP|ALTER) (TABLE|INDEX|VIEW|SEQUENCE|UNIQUE INDEX) [^ (]+" "$out/up" | sort | uniq -c | head -80; fi
 }
 diffcmd "documented command" doctrine:migration:diff
 diffcmd "with --em" doctrine:migrations:diff --em=default
 diffcmd "with --em and filter" doctrine:migrations:diff --em=default --filter-expression='/^app_/'
-[ -n "$last" ] && { echo "--- the generated migration"; sed -n '/function up(/,/^}/p' "$last"; mv "$last" migrations/; }
+[ -n "$last" ] && { echo "--- the generated migration"; sed -n '/function up(/,/^}/p' "$last"; mv "$last" "$origin"; }
 php bin/console doctrine:migrations:migrate --dry-run --no-interaction > "$out/log" 2>&1; say "migrate --dry-run: exit $?, $(php "$here/tables.php" "$db")"
 php bin/console doctrine:migrations:migrate --allow-no-migration --no-interaction > "$out/log" 2>&1; say "migrate: exit $?, $(php "$here/tables.php" "$db")"
 tail -4 "$out/log"
@@ -37,4 +38,26 @@ upd "schema:update --dump-sql" doctrine:schema:update --dump-sql
 upd "schema:update --dump-sql --em" doctrine:schema:update --dump-sql --em=default
 upd "schema:update --dump-sql --complete --em" doctrine:schema:update --dump-sql --complete --em=default
 for a in "" "--em=default" "--em=default --skip-sync"; do php bin/console doctrine:schema:validate $a > "$out/log" 2>&1; say "schema:validate $a: exit $?, $(grep -E '\[(OK|ERROR|CAUTION|FAIL)' "$out/log" | tr -s ' \n' ' ' | cut -c1-220)"; done
-upd "platform compare" ibexa:doctrine:schema:dump-sql --compare
+platform() { # what the commands of the platform say, without times
+    php bin/console ibexa:doctrine:schema:dump-sql --compare 2>/dev/null > "$out/$1.compare"; echo "exit $?" >> "$out/$1.compare"
+    touch "$out/m"; sleep 1.1; php bin/console ibexa:doctrine:migrations:diff --no-interaction > "$out/$1.diff" 2>/dev/null; echo "exit $?" >> "$out/$1.diff"
+    f=$(find migrations src/Migrations -name 'Version*.php' -newer "$out/m" 2>/dev/null | head -1); [ -n "$f" ] && { cat "$f" >> "$out/$1.diff"; mv "$f" "$out/"; }
+    sed -i -E 's/[0-9]{14}/_TIME/g; s/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}/_TIME/g' "$out/$1.diff"
+}
+platform without
+echo "== the prototype of the cure"
+cp "$here/PlatformTablesFilter.php" src/; cp "$here/zz_platform_tables_filter.yaml" config/packages/
+php bin/console cache:clear --no-interaction > "$out/log" 2>&1 || { tail -30 "$out/log"; exit 1; }
+diffcmd "cure: diff" doctrine:migrations:diff --allow-empty-diff
+diffcmd "cure: diff --em" doctrine:migrations:diff --em=default --allow-empty-diff
+sed -i 's/missing/other/' src/Entity/Note.php; php bin/console cache:clear > /dev/null 2>&1
+diffcmd "cure: changed entity, diff --em" doctrine:migrations:diff --em=default
+upd "cure: schema:update --dump-sql --complete" doctrine:schema:update --dump-sql --complete
+upd "cure: schema:update --dump-sql --complete --em" doctrine:schema:update --dump-sql --complete --em=default; cat "$out/log" | head -20
+platform with
+for k in compare diff; do cmp -s "$out/without.$k" "$out/with.$k" && say "cure: platform command $k: same as without ($(wc -l < "$out/with.$k") lines)" || { say "cure: platform command $k: DIFFERENT"; diff "$out/without.$k" "$out/with.$k" | head -20; }; done
+MESSENGER_TRANSPORT_DSN='doctrine://default?auto_setup=0' php bin/console messenger:setup-transports --no-interaction > "$out/log" 2>&1; say "cure: messenger:setup-transports: exit $?, $(tail -3 "$out/log" | tr -s ' \n' ' ')"
+export MESSENGER_TRANSPORT_DSN='doctrine://default?auto_setup=0'
+diffcmd "cure: diff --em with messenger table" doctrine:migrations:diff --em=default --allow-empty-diff
+export MESSENGER_TRANSPORT_DSN=sync://
+php bin/console exponential:install exponential-oss --no-interaction > "$out/log" 2>&1; say "cure: installer again on the same database: exit $?, $(php "$here/tables.php" "$db"), asked: $(grep -c 'will delete data' "$out/log")"

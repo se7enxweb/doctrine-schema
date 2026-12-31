@@ -38,6 +38,8 @@ jobs:
                   extensions: gd, intl, xsl, pdo_sqlite, sqlite3, curl, mbstring, zip, sodium
                   ini-values: memory_limit=-1
                   tools: composer:v2
+            - uses: actions/setup-node@v4
+              with: { node-version: '24' }
             - name: Commands
               env:
                   COMPOSER_NO_INTERACTION: 1
