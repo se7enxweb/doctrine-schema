@@ -21,6 +21,24 @@ if [ "${3:-}" = install ]; then
     again "installer again, with the prototype"
     exit 0
 fi
+if [ "${3:-}" = line6 ]; then
+    count() { php "$here/count.php" "$db"; }
+    sql() { php bin/console doctrine:schema:update --dump-sql --complete "${@:2}" > "$out/log" 2>"$out/err"; say "$1: exit $?, statements $(grep -cE '^ *(CREATE|DROP|ALTER|INSERT|UPDATE|PRAGMA)' "$out/log"), of them on platform tables $(grep -cE '^ *(CREATE|DROP|ALTER|INSERT).*ibexa_' "$out/log"), on app_note $(grep -c app_note "$out/log")"; }
+    say "before: $(count)"; sql "update, no prototype"
+    cp "$here/PlatformTablesFilter.php" src/; cp "$here/zz_platform_tables_filter.yaml" config/packages/
+    php bin/console cache:clear > "$out/log" 2>&1 || { tail -30 "$out/log"; exit 1; }
+    sql "update, prototype"
+    f=$(find vendor/se7enxweb vendor/ibexa -path '*Core/Doctrine/SchemaBuilderTablesSchemaListener.php' | head -1); echo "$f"
+    sed -i 's/^        if (\$this->building) {/        if ($this->building || \\App\\PlatformTablesFilter::$active) {/' "$f"; grep -c 'PlatformTablesFilter' "$f"; php -l "$f"
+    php bin/console cache:clear > /dev/null 2>&1
+    sql "update, prototype and listener"; cat "$out/log"
+    php bin/console doctrine:schema:update --force --complete > "$out/log" 2>&1; say "update --force: exit $?, $(count)"; tail -5 "$out/log"
+    sql "update again"; say "note: $(php "$here/tables.php" "$db")"
+    php bin/console doctrine:migrations:diff --no-interaction --allow-empty-diff > "$out/log" 2>&1; say "diff: exit $?, $(grep -v -i deprecat "$out/log" | grep -v '^ *$' | tail -2 | tr -s ' \n' ' ' | cut -c1-200)"
+    php bin/console ibexa:doctrine:schema:dump-sql --compare > "$out/log" 2>/dev/null; say "platform compare: exit $?, $(wc -l < "$out/log") lines"
+    php bin/console exponential:install exponential-oss --no-interaction > "$out/log" 2>&1; say "installer again: exit $?"
+    exit 0
+fi
 if [ "${3:-}" = generate ]; then
     touch "$out/m"; sleep 1.1; php bin/console doctrine:migrations:generate --no-interaction > "$out/log" 2>&1; code=$?
     f=$(find migrations src/Migrations -name 'Version*.php' -newer "$out/m" 2>/dev/null | head -1); say "generate: exit $code, $f"

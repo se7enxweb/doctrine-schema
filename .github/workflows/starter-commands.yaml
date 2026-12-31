@@ -17,9 +17,8 @@ jobs:
             max-parallel: 4
             matrix:
                 p:
-                    - { repository: exponential-platform-v4x-dxp-skeleton, ref: '4.6', mode: install }
-                    - { repository: exponential-platform-dxp-skeleton, ref: 6.x, mode: install }
-                    - { repository: exponential-platform-dxp-starter, ref: 2.x, mode: install }
+                    - { repository: exponential-platform-dxp-skeleton, ref: 6.x, mode: line6 }
+                    - { repository: exponential-platform-dxp-starter, ref: 2.x, mode: line6 }
         steps:
             - uses: actions/checkout@v7
               with: { path: proof }

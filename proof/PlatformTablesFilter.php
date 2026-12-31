@@ -16,6 +16,9 @@ final class PlatformTablesFilter
 {
     private const COMMANDS = ['doctrine:migrations:diff', 'doctrine:schema:update', 'doctrine:schema:validate'];
 
+    /** Core's own listener asks this: it must not add the hidden tables to the target */
+    public static bool $active = false;
+
     private Closure $schemaBuilder;
 
     private Closure $doctrine;
@@ -61,5 +64,6 @@ final class PlatformTablesFilter
             }
         }
         $this->hidden = array_flip($names);
+        self::$active = true;
     }
 }
