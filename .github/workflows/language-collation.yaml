@@ -1,0 +1,104 @@
+name: Further languages on tables with other collations
+
+on:
+    push:
+        branches: [ proof-language-collation ]
+
+permissions:
+    contents: read
+
+jobs:
+    site:
+        name: Installation, ${{ matrix.db.image }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 40
+        strategy:
+            fail-fast: false
+            matrix:
+                db:
+                    - { image: 'mysql:8.4', version: '8.4.0' }
+                    - { image: 'mariadb:11.4', version: '11.4.0-MariaDB' }
+        env:
+            APP_ENV: prod
+            APP_DEBUG: 0
+            APP_SECRET: 0123456789abcdef0123456789abcdef
+            DATABASE_CHARSET: utf8mb4
+            DATABASE_COLLATION: utf8mb4_unicode_520_ci
+            DATABASE_URL: mysql://root:root@127.0.0.1:3306/site?serverVersion=${{ matrix.db.version }}&charset=utf8mb4
+            MESSENGER_TRANSPORT_DSN: sync://
+            SEARCH_ENGINE: legacy
+            COMPOSER_NO_INTERACTION: 1
+        steps:
+            - uses: actions/checkout@v7
+              with: { path: proof }
+            - uses: actions/checkout@v7
+              with: { repository: se7enxweb/exponential-platform-dxp-skeleton, ref: 6.x, path: project }
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: '8.5'
+                  coverage: none
+                  extensions: gd, intl, xsl, pdo_mysql, pdo_sqlite, curl, mbstring, zip, sodium
+                  ini-values: memory_limit=-1
+                  tools: composer:v2
+            - uses: actions/setup-node@v4
+              with: { node-version: '24' }
+            - name: Start the database
+              run: |
+                  docker run -d --name db -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=site -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=site ${{ matrix.db.image }}
+                  for i in $(seq 90); do php -r 'try { new PDO("mysql:host=127.0.0.1;dbname=site", "root", "root"); } catch (Throwable) { exit(1); }' && exit 0; sleep 2; done
+                  docker logs db; exit 1
+            - name: Run
+              run: |
+                  composer config -g github-oauth.github.com "${{ github.token }}"
+                  bash proof/proof/site.sh "$GITHUB_WORKSPACE/project" "$GITHUB_WORKSPACE/proof/proof"
+
+    tests:
+        name: New tests, ${{ matrix.db.image }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 40
+        strategy:
+            fail-fast: false
+            matrix:
+                db:
+                    - { image: 'mysql:8.4', version: '8.4.0' }
+                    - { image: 'mariadb:11.4', version: '11.4.0-MariaDB' }
+        env:
+            COMPOSER_ROOT_VERSION: 6.0.x-dev
+            TEST_URL: mysql://root:root@127.0.0.1:3306/testdb?serverVersion=${{ matrix.db.version }}
+        steps:
+            - uses: actions/checkout@v7
+              with: { repository: se7enxweb/core, ref: 6.x }
+            - uses: actions/checkout@v7
+              with: { path: proof-files }
+            - run: composer require --no-update --no-interaction "se7enxweb/doctrine-schema:6.x-dev" "se7enxweb/doctrine-migrations:6.x-dev"
+            - uses: ./.github/actions/composer-install
+              with: { php-version: '8.5', php-extensions: 'pdo_mysql, pdo_sqlite, gd' }
+            - name: Start the database
+              run: |
+                  docker run -d --name db -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=testdb -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=testdb ${{ matrix.db.image }}
+                  for i in $(seq 90); do php -r 'try { new PDO("mysql:host=127.0.0.1;dbname=testdb", "root", "root"); } catch (Throwable) { exit(1); }' && exit 0; sleep 2; done
+                  docker logs db; exit 1
+            - name: Without the correction the new tests have to fail
+              run: |
+                  p=proof-files/proof; t=ExtraLanguage/Gateway/DoctrineDatabase
+                  cp $p/Reading.php tests/integration/Core/Repository/ExtraLanguagesReadingTest.php
+                  cp $p/Unit.php tests/lib/Persistence/Legacy/Content/Language/${t}Test.php
+                  if vendor/bin/phpunit -c phpunit.xml --filter 'ExtraLanguage.Gateway.DoctrineDatabaseTest'; then echo "::error::unit test does not fail"; exit 1; fi
+                  if DATABASE_URL="$TEST_URL" DATABASE="$TEST_URL" vendor/bin/phpunit -c phpunit-integration.xml --filter ExtraLanguagesReadingTest; then echo "::error::integration test does not fail"; exit 1; fi
+                  cp $p/Gateway.php src/lib/Persistence/Legacy/Content/Language/$t.php
+            - name: Unit test
+              run: vendor/bin/phpunit -c phpunit.xml --testdox --filter 'ExtraLanguage.Gateway.DoctrineDatabaseTest'
+            - name: Integration test
+              if: ${{ !cancelled() }}
+              run: DATABASE_URL="$TEST_URL" DATABASE="$TEST_URL" vendor/bin/phpunit -c phpunit-integration.xml --testdox --fail-on-skipped --filter ExtraLanguagesReadingTest
+            - name: Integration test on the names of Exponential
+              if: ${{ !cancelled() }}
+              run: |
+                  docker exec db sh -c '$(command -v mysql || command -v mariadb) -uroot -proot -e "DROP DATABASE testdb; CREATE DATABASE testdb"'
+                  IBEXA_TEST_EXPONENTIAL_NAMES=1 DATABASE_URL="$TEST_URL" DATABASE="$TEST_URL" vendor/bin/phpunit -c phpunit-integration.xml --testdox --fail-on-skipped --filter ExtraLanguagesReadingTest
+            - name: Code style and PHPStan
+              if: ${{ !cancelled() && matrix.db.image == 'mysql:8.4' }}
+              run: |
+                  vendor/bin/php-cs-fixer fix --config=.php-cs-fixer.php --dry-run --diff -- $(git diff --name-only | grep '\.php$') || r=1
+                  composer run-script phpstan || r=1
+                  exit ${r:-0}
