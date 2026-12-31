@@ -147,7 +147,7 @@ Ein Projekt kann eigene Entitäten haben, mit Tabellen neben denen der Plattform
 ganze Datenbank mit diesen Entitäten: `doctrine:migrations:diff`, `doctrine:schema:update` und `doctrine:schema:validate`.
 Die Tabellen der Plattform beschreibt keine Entität. Deshalb können sie im Ergebnis stehen, bis hin zu `DROP TABLE`.
 
-In Versionen nach 6.0.0.7 lässt diese Einstellung sie weg. Für neue Projekte empfehlen wir sie:
+In Versionen nach 6.0.0.8 lässt diese Einstellung sie weg. Für neue Projekte empfehlen wir sie:
 
 ```yaml
 # config/packages/ibexa.yaml
@@ -173,8 +173,8 @@ ibexa:
 Lesen Sie jede Migration, bevor Sie sie ausführen. Ein `DROP TABLE` oder `ALTER TABLE` für eine Tabelle, deren Name mit
 `ibexa_` oder `ez` beginnt, gehört nicht in eine Migration des Projekts.
 
-`doctrine:schema:drop` löscht die Tabellen Ihrer Entitäten, in Versionen nach 6.0.0.7 mit und ohne die Einstellung. **Bis
-6.0.0.7 löscht der Befehl auch die Tabellen der Plattform, mit allen Inhalten.**
+`doctrine:schema:drop` löscht die Tabellen Ihrer Entitäten, in Versionen nach 6.0.0.8 mit und ohne die Einstellung. **Bis
+6.0.0.8 löscht der Befehl auch die Tabellen der Plattform, mit allen Inhalten.**
 
 - **Er löscht auch `ibexa_messenger_messages`, die Tabelle der Warteschlange.** Symfony fügt sie den Tabellen der
   Entitäten hinzu. Darin können Aufträge stehen, die noch warten. Lassen Sie diese zuerst abarbeiten.

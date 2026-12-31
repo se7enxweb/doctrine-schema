@@ -147,7 +147,7 @@ Ein Projekt kann eigene Entitäten haben, mit Tabellen neben denen der Plattform
 ganze Datenbank mit diesen Entitäten: `doctrine:migrations:diff`, `doctrine:schema:update` und `doctrine:schema:validate`.
 Die Tabellen der Plattform beschreibt keine Entität. Deshalb können sie im Ergebnis stehen, bis hin zu `DROP TABLE`.
 
-In Versionen nach 6.0.0.7 lässt diese Einstellung sie weg. Für neue Projekte empfehlen wir sie:
+In Versionen nach 6.0.0.8 lässt diese Einstellung sie weg. Für neue Projekte empfehlen wir sie:
 
 ```yaml
 # config/packages/ibexa.yaml

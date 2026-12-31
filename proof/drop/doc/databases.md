@@ -140,7 +140,7 @@ Your project can have entities of its own, with tables next to those of the plat
 the whole database with these entities: `doctrine:migrations:diff`, `doctrine:schema:update` and `doctrine:schema:validate`.
 No entity describes the tables of the platform. So these can be in the result, up to `DROP TABLE`.
 
-In versions newer than 6.0.0.7, this setting leaves them out. We recommend it for new projects:
+In versions newer than 6.0.0.8, this setting leaves them out. We recommend it for new projects:
 
 ```yaml
 # config/packages/ibexa.yaml
@@ -164,8 +164,8 @@ ibexa:
 Read every migration before you run it. A `DROP TABLE` or `ALTER TABLE` for a table with `ibexa_` or `ez` at the
 beginning of its name does not belong into a migration of your project.
 
-`doctrine:schema:drop` removes the tables of your entities, in versions newer than 6.0.0.7 with or without the setting.
-**Up to 6.0.0.7 it removes the tables of the platform too, with all content.**
+`doctrine:schema:drop` removes the tables of your entities, in versions newer than 6.0.0.8 with or without the setting.
+**Up to 6.0.0.8 it removes the tables of the platform too, with all content.**
 
 - **It also removes `ibexa_messenger_messages`, the table of the queue.** Symfony adds this table to those of the
   entities. It can hold jobs that are still waiting. Let the workers finish them first.

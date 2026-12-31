@@ -37,6 +37,8 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
 
     private ApplicationTester $tester;
 
+    private string $migrationsDirectory;
+
     protected static function getKernelClass(): string
     {
         return PlatformTablesTestKernel::class;
@@ -72,7 +74,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
         $sql = $this->runComparison($input);
 
         self::assertStringContainsString('CREATE TABLE project_note ', $sql);
-        self::assertStringContainsString('DROP TABLE ezcontentobject', $sql);
+        self::assertMatchesRegularExpression('/DROP TABLE (IF EXISTS )?ezcontentobject\b/', $sql);
         $this->assertWarning('The setting "ibexa.orm.hide_platform_tables: true" leaves them out');
         self::assertStringNotContainsString('hide_platform_tables', $this->tester->getDisplay());
     }
@@ -113,7 +115,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
         $this->withTable($this->getConnection('default'), self::UNKNOWN_TABLE, function () use ($input): void {
             $sql = $this->runComparison($input);
 
-            self::assertStringContainsString('DROP TABLE ' . self::UNKNOWN_TABLE, $sql);
+            self::assertMatchesRegularExpression('/DROP TABLE (IF EXISTS )?' . self::UNKNOWN_TABLE . '\b/', $sql);
             self::assertSame([], $this->findPlatformNames($sql), $sql);
         });
     }
@@ -293,10 +295,12 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
         static::$kernel = $kernel;
         static::$booted = true;
 
-        $directory = $kernel->getMigrationsDirectory();
+        $directory = $kernel->getContainer()->getParameter(PlatformTablesTestKernel::MIGRATIONS_DIRECTORY);
+        self::assertIsString($directory);
         if (!is_dir($directory)) {
             mkdir($directory, 0777, true);
         }
+        $this->migrationsDirectory = $directory;
         $application = new Application($kernel);
         $application->setAutoExit(false);
         $this->tester = new ApplicationTester($application);
@@ -316,9 +320,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
             return $display;
         }
 
-        $kernel = static::$kernel;
-        self::assertInstanceOf(PlatformTablesTestKernel::class, $kernel);
-        $files = (array)glob($kernel->getMigrationsDirectory() . '/Version*.php');
+        $files = (array)glob($this->migrationsDirectory . '/Version*.php');
         self::assertCount(1, $files, $display);
         $migration = (string)file_get_contents((string)$files[0]);
         unlink((string)$files[0]);
@@ -333,6 +335,9 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
      */
     private function runWithEvents(array $input): void
     {
+        // The preparation of the tests runs a command with --quiet, which stays in the environment
+        putenv('SHELL_VERBOSITY');
+        unset($_ENV['SHELL_VERBOSITY'], $_SERVER['SHELL_VERBOSITY']);
         $this->tester->run($input, ['interactive' => false, 'capture_stderr_separately' => true]);
     }
 

@@ -140,7 +140,7 @@ Your project can have entities of its own, with tables next to those of the plat
 the whole database with these entities: `doctrine:migrations:diff`, `doctrine:schema:update` and `doctrine:schema:validate`.
 No entity describes the tables of the platform. So these can be in the result, up to `DROP TABLE`.
 
-In versions newer than 6.0.0.7, this setting leaves them out. We recommend it for new projects:
+In versions newer than 6.0.0.8, this setting leaves them out. We recommend it for new projects:
 
 ```yaml
 # config/packages/ibexa.yaml

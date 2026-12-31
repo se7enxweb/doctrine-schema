@@ -5,15 +5,6 @@ changes are listed in the `ibexa/core` release notes.
 
 ## 6.x (unreleased)
 
-- Added: `exponential:database:switch` copies to and from SQL Server (test
-  version). A database that Exponential uses as well is not copied to or from it.
-- Added: `exponential:database:check` looks at the rights and the locking of SQL
-  Server too.
-- Added: `exponential:database:switch` names the check constraints it does not
-  copy, and on SQL Server also the conditions, the descending order and the added
-  columns of indexes.
-- Fixed: On SQL Server, `exponential:database:check` no longer warns about long
-  texts that are defined as in a new installation.
 - Added: `ibexa.orm.hide_platform_tables: true` keeps the tables of the platform
   out of `doctrine:migrations:diff`, `doctrine:schema:update` and
   `doctrine:schema:validate`, which would drop or rebuild them. It is off by
@@ -24,6 +15,18 @@ changes are listed in the `ibexa/core` release notes.
   It still removes `ibexa_messenger_messages`, the table of the queue, which can
   hold waiting jobs: Symfony adds it. To remove every table on purpose, run
   `php bin/console doctrine:schema:drop --full-database --force`.
+
+## 6.0.0.8
+
+- Added: `exponential:database:switch` copies to and from SQL Server (test
+  version). A database that Exponential uses as well is not copied to or from it.
+- Added: `exponential:database:check` looks at the rights and the locking of SQL
+  Server too.
+- Added: `exponential:database:switch` names the check constraints it does not
+  copy, and on SQL Server also the conditions, the descending order and the added
+  columns of indexes.
+- Fixed: On SQL Server, `exponential:database:check` no longer warns about long
+  texts that are defined as in a new installation.
 - Fixed: Content loads on MySQL and MariaDB with more than 62 languages switched
   on, also if the tables of the site do not have the collation
   `utf8mb4_unicode_520_ci`. Loading stopped with "Illegal mix of collations".
