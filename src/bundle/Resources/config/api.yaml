@@ -11,3 +11,4 @@ services:
     Ibexa\Contracts\DoctrineSchema\DbPlatformFactoryInterface: '@Ibexa\DoctrineSchema\Database\DbPlatformFactory'
 
     Ibexa\Contracts\DoctrineSchema\Builder\SchemaBuilderInterface: '@Ibexa\DoctrineSchema\Builder\SchemaBuilder'
+

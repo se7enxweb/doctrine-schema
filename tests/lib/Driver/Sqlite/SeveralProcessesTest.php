@@ -10,6 +10,8 @@ namespace Ibexa\Tests\DoctrineSchema\Driver\Sqlite;
 
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -46,9 +48,7 @@ final class SeveralProcessesTest extends TestCase
         $this->processes = [];
     }
 
-    /**
-     * @dataProvider provideJournalModes
-     */
+    #[DataProvider('provideJournalModes')]
     public function testEverySaveIsStored(
         string $wal,
         string $mode
@@ -157,9 +157,7 @@ final class SeveralProcessesTest extends TestCase
         $this->assertStored(20);
     }
 
-    /**
-     * @group exponential
-     */
+    #[Group('exponential')]
     public function testExponentialAndThePlatformOnOneFile(): void
     {
         $this->requireExponential();
@@ -184,9 +182,7 @@ final class SeveralProcessesTest extends TestCase
         $this->assertStored(8 * self::SAVES - $exponential);
     }
 
-    /**
-     * @group exponential
-     */
+    #[Group('exponential')]
     public function testExponentialAndThePlatformInOneProcess(): void
     {
         $this->requireExponential();

@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Ibexa\Tests\DoctrineSchema\Driver\Sqlite;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -29,10 +30,9 @@ final class MigrationsTest extends TestCase
     }
 
     /**
-     * @dataProvider provideRuns
-     *
      * @param list<string> $migrations
      */
+    #[DataProvider('provideRuns')]
     public function testMigrationsAreSaved(
         bool $allOrNothing,
         array $migrations
@@ -62,10 +62,9 @@ final class MigrationsTest extends TestCase
     }
 
     /**
-     * @dataProvider provideFailures
-     *
      * @param list<string> $articles
      */
+    #[DataProvider('provideFailures')]
     public function testAFailedMigrationIsUndone(
         bool $allOrNothing,
         array $articles

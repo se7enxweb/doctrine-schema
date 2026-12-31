@@ -14,26 +14,27 @@ use Doctrine\DBAL\Driver\AbstractException;
 use Doctrine\DBAL\Driver\API\MySQL\ExceptionConverter;
 use Doctrine\DBAL\Driver\Connection;
 use Doctrine\DBAL\Driver\Exception;
-use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
 use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\ParameterType;
 use Ibexa\Bundle\DoctrineSchema\DependencyInjection\DoctrineSchemaExtension;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceOptions;
+use Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection;
+use Ibexa\DoctrineSchema\Database\Resilience\ResilientDriver;
+use Ibexa\DoctrineSchema\Database\Resilience\ResilientStatement;
 use PDO;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
-use stdClass;
 use Stringable;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
-/**
- * @covers \Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware
- * @covers \Ibexa\DoctrineSchema\Database\Resilience\ResilientDriver
- * @covers \Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection
- * @covers \Ibexa\DoctrineSchema\Database\Resilience\ResilientStatement
- */
+#[CoversClass(ResilienceMiddleware::class)]
+#[CoversClass(ResilientDriver::class)]
+#[CoversClass(ResilientConnection::class)]
+#[CoversClass(ResilientStatement::class)]
 final class ResilientConnectionTest extends TestCase
 {
     private const int DEADLOCK = 1213;
@@ -41,9 +42,6 @@ final class ResilientConnectionTest extends TestCase
     private const int DUPLICATE = 1062;
 
     private int $connections = 0;
-
-    /** @var list<array{int|string, mixed, int}> parameter, value and type */
-    private array $boundValues = [];
 
     public function testReadIsSentAgainOnNewConnection(): void
     {
@@ -95,68 +93,23 @@ final class ResilientConnectionTest extends TestCase
 
     public function testStatementMovesToNewConnectionWithItsValues(): void
     {
-        $result = $this->createStub(Result::class);
+        $result = self::createStub(Result::class);
 
         $oldStatement = $this->createMock(Statement::class);
         $oldStatement->expects(self::once())->method('execute')->willThrowException($this->createError(self::GONE_AWAY));
-        $old = $this->createMock(AbstractConnectionMiddleware::class);
+        $old = $this->createMock(Connection::class);
         $old->method('prepare')->willReturn($oldStatement);
 
         $newStatement = $this->createMock(Statement::class);
         $newStatement->expects(self::once())->method('bindValue')->with('id', 14, ParameterType::INTEGER);
         $newStatement->expects(self::once())->method('execute')->willReturn($result);
-        $new = $this->createMock(AbstractConnectionMiddleware::class);
+        $new = $this->createMock(Connection::class);
         $new->method('prepare')->willReturn($newStatement);
 
         $statement = $this->connect([$old, $new])->prepare('SELECT id FROM t WHERE id = :id');
         $statement->bindValue('id', 14, ParameterType::INTEGER);
 
         self::assertSame($result, $statement->execute());
-    }
-
-    public function testVariablesAndValuesOfTheExecutionReachTheStatement(): void
-    {
-        $inner = $this->createMock(Statement::class);
-        $inner->method('bindValue')->willReturnCallback(function (
-            int|string $param,
-            mixed $value,
-            int $type
-        ): bool {
-            $this->boundValues[] = [$param, $value, $type];
-
-            return true;
-        });
-        $connection = $this->createStub(AbstractConnectionMiddleware::class);
-        $connection->method('prepare')->willReturn($inner);
-        $resilient = $this->connect([$connection]);
-
-        $id = 1;
-        $statement = $resilient->prepare('SELECT id FROM t WHERE id = :id');
-        $statement->bindParam('id', $id, ParameterType::INTEGER);
-        self::assertSame([], $this->takeBoundValues(), 'The variable is read when the statement runs');
-        $id = 2;
-        $statement->execute();
-        $id = 3;
-        $statement->execute();
-        $statement->bindValue('id', 4, ParameterType::INTEGER);
-        $statement->execute();
-        self::assertSame([['id', 2, 1], ['id', 3, 1], ['id', 4, 1]], $this->takeBoundValues());
-
-        $resilient->prepare('SELECT id FROM t WHERE a = ? AND b = ?')->execute(['x', 'y']);
-        self::assertSame([[1, 'x', 2], [2, 'y', 2]], $this->takeBoundValues());
-    }
-
-    /**
-     * @phpstan-impure
-     *
-     * @return list<array{int|string, mixed, int}> the values bound since the last call
-     */
-    private function takeBoundValues(): array
-    {
-        $values = $this->boundValues;
-        $this->boundValues = [];
-
-        return $values;
     }
 
     public function testStatementIsSentAgainAfterDeadlock(): void
@@ -211,13 +164,13 @@ final class ResilientConnectionTest extends TestCase
     {
         $logger = $this->createLogger();
 
-        $statement = $this->createStub(Statement::class);
-        $statement->method('execute')->willReturnCallback(function (): Result {
+        $statement = self::createStub(Statement::class);
+        $statement->method('execute')->willReturnCallback(static function (): Result {
             usleep(5000);
 
-            return $this->createStub(Result::class);
+            return self::createStub(Result::class);
         });
-        $inner = $this->createStub(AbstractConnectionMiddleware::class);
+        $inner = self::createStub(Connection::class);
         $inner->method('prepare')->willReturn($statement);
 
         $connection = $this->connect([$inner], new ResilienceOptions(slowQueryThreshold: 3), $logger);
@@ -242,9 +195,8 @@ final class ResilientConnectionTest extends TestCase
 
     /**
      * @param Closure(Connection, string): mixed $send
-     *
-     * @dataProvider provideWaysToSend
      */
+    #[DataProvider('provideWaysToSend')]
     public function testNothingIsRepeatedInATransactionOpenedByAStatement(Closure $send): void
     {
         foreach (['BEGIN', "/* a */ -- b\n START TRANSACTION", 'SET autocommit=0', 'SET IMPLICIT_TRANSACTIONS ON'] as $sql) {
@@ -264,9 +216,8 @@ final class ResilientConnectionTest extends TestCase
 
     /**
      * @param Closure(Connection, string): mixed $send
-     *
-     * @dataProvider provideWaysToSend
      */
+    #[DataProvider('provideWaysToSend')]
     public function testStatementIsRepeatedAgainAfterATransactionEndedByAStatement(Closure $send): void
     {
         foreach (
@@ -322,7 +273,7 @@ final class ResilientConnectionTest extends TestCase
     public function testSlowStatementIsLoggedWithoutTheValuesInTheText(): void
     {
         $logger = $this->createLogger();
-        $inner = $this->createStub(AbstractConnectionMiddleware::class);
+        $inner = self::createStub(Connection::class);
         $inner->method('exec')->willReturnCallback(static function (): int {
             usleep(5000);
 
@@ -336,7 +287,7 @@ final class ResilientConnectionTest extends TestCase
 
     public function testSwitchedOffTheDriverStaysAsItIs(): void
     {
-        $driver = $this->createStub(Driver::class);
+        $driver = self::createStub(Driver::class);
 
         self::assertSame($driver, (new ResilienceMiddleware())->wrap($driver));
         self::assertSame($driver, (new ResilienceMiddleware(new ResilienceOptions(idleCheckAfter: 0.0)))->wrap($driver));
@@ -379,7 +330,7 @@ final class ResilientConnectionTest extends TestCase
         ?AbstractLogger $logger = null
     ): Connection {
         $this->connections = 0;
-        $driver = $this->createStub(Driver::class);
+        $driver = self::createStub(Driver::class);
         $driver->method('getExceptionConverter')->willReturn(new ExceptionConverter());
         $driver->method('connect')->willReturnCallback(function () use ($connections): Connection {
             return $connections[$this->connections++];
@@ -426,21 +377,19 @@ final class ResilientConnectionTest extends TestCase
             }
         };
 
-        $statement = $this->createStub(Statement::class);
-        $statement->method('execute')->willReturnCallback(function () use ($next): Result {
+        $statement = self::createStub(Statement::class);
+        $statement->method('execute')->willReturnCallback(static function () use ($next): Result {
             $next();
 
-            return $this->createStub(Result::class);
+            return self::createStub(Result::class);
         });
-        $connection = $this->createStub(AbstractConnectionMiddleware::class);
-        $connection->method('getNativeConnection')->willReturn($native ?? new stdClass());
-        $connection->method('beginTransaction')->willReturn(true);
-        $connection->method('rollBack')->willReturn(true);
+        $connection = self::createStub(Connection::class);
+        $connection->method('getNativeConnection')->willReturn($native ?? $connection);
         $connection->method('prepare')->willReturn($statement);
-        $connection->method('query')->willReturnCallback(function () use ($next): Result {
+        $connection->method('query')->willReturnCallback(static function () use ($next): Result {
             $next();
 
-            return $this->createStub(Result::class);
+            return self::createStub(Result::class);
         });
         $connection->method('exec')->willReturnCallback(static function () use ($next): int {
             $next();

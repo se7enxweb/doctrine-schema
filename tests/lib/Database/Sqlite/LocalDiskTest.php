@@ -10,6 +10,7 @@ namespace Ibexa\Tests\DoctrineSchema\Database\Sqlite;
 
 use Ibexa\DoctrineSchema\Database\Sqlite\LocalDisk;
 use Ibexa\Tests\DoctrineSchema\Driver\Sqlite\TemporaryDirectoryTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class LocalDiskTest extends TestCase
@@ -30,9 +31,7 @@ final class LocalDiskTest extends TestCase
         39 30 0:49 / /srv/new rw - somethingnew x rw
         MOUNTS;
 
-    /**
-     * @dataProvider providePaths
-     */
+    #[DataProvider('providePaths')]
     public function testContains(
         string $path,
         bool $expected

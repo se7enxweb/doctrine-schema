@@ -1,5 +1,8 @@
 parameters:
-    ibexa.schema.default_table_options: []
+    # MySQL applies these; PostgreSQL and SQLite ignore them. Stating them keeps the generated
+    # DDL identical across servers, and matches the character set and collation that
+    # ibexa/installer's upgrade scripts converge every table on.
+    ibexa.schema.default_table_options: !php/const Ibexa\Contracts\DoctrineSchema\Database\DefaultTableOptions::AS_ARRAY
 
     ibexa.database.connection.reconnect: false
     ibexa.database.connection.deadlock_retries: 0
@@ -27,6 +30,15 @@ services:
 
     Ibexa\DoctrineSchema\Database\DbPlatform\:
         resource: '../../../lib/Database/DbPlatform/*'
+
+    # Lets the address of a connection be one of MongoDB; other addresses go to DoctrineBundle unchanged
+    Ibexa\DoctrineSchema\Database\MongoDb\MongoDbConnectionFactory:
+        decorates: doctrine.dbal.connection_factory
+        # Outside SqliteConnectionFactory (0), which accepts only the factory of DoctrineBundle itself
+        decoration_priority: -1
+        decoration_on_invalid: ignore
+        arguments:
+            $innerFactory: '@.inner'
 
     Ibexa\DoctrineSchema\Database\Resilience\ResilienceOptions:
         arguments:
@@ -56,6 +68,7 @@ services:
 
     Ibexa\DoctrineSchema\Builder\SchemaBuilder:
         arguments:
+            $eventDispatcher: '@event_dispatcher'
             $defaultTableOptions: '%ibexa.schema.default_table_options%'
 
     Doctrine\Common\EventManager: ~

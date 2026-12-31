@@ -9,7 +9,7 @@ declare(strict_types=1);
 namespace Ibexa\DoctrineSchema\Database\Sqlite;
 
 use Doctrine\DBAL\Schema\Column;
-use Doctrine\DBAL\Schema\SqliteSchemaManager as DoctrineSqliteSchemaManager;
+use Doctrine\DBAL\Schema\SQLiteSchemaManager as DoctrineSqliteSchemaManager;
 
 /**
  * Reads a database that has full-text tables, or columns without a type.
@@ -38,6 +38,14 @@ final class SqliteSchemaManager extends DoctrineSqliteSchemaManager
         'geopoly' => ['node', 'parent', 'rowid'],
     ];
 
+    /**
+     * As {@see introspectSchema()} reads them; Doctrine's own method has another reader, which fails on such a column.
+     */
+    public function introspectTables(): array
+    {
+        return $this->listTables();
+    }
+
     protected function fetchTableColumnsByTable(string $databaseName): array
     {
         $names = $this->findTablesOfSqlite();
@@ -55,7 +63,7 @@ final class SqliteSchemaManager extends DoctrineSqliteSchemaManager
      *
      * @see https://www.sqlite.org/datatype3.html#determination_of_column_affinity
      */
-    protected function _getPortableTableColumnDefinition($tableColumn): Column
+    protected function _getPortableTableColumnDefinition(array $tableColumn): Column
     {
         if ($tableColumn['type'] === '') {
             $tableColumn['type'] = 'BLOB';
@@ -70,7 +78,7 @@ final class SqliteSchemaManager extends DoctrineSqliteSchemaManager
     private function findTablesOfSqlite(): array
     {
         $names = [];
-        $tables = $this->_conn->fetchAllKeyValue(
+        $tables = $this->connection->fetchAllKeyValue(
             "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'"
         );
         foreach ($tables as $name => $sql) {

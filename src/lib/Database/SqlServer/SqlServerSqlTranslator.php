@@ -143,12 +143,9 @@ final class SqlServerSqlTranslator
         }
 
         $parts = $this->removeRepeatedSorting($parts);
-        foreach ($parts as $part) {
-            if ($this->isWord($part, 'MERGE')) {
-                // the only statement SQL Server refuses without it; in a new line, as a comment can be the end
-                $parts[] = ['operator', "\n;"];
-                break;
-            }
+        if (array_any($parts, fn (array $part): bool => $this->isWord($part, 'MERGE'))) {
+            // the only statement SQL Server refuses without it; in a new line, as a comment can be the end
+            $parts[] = ['operator', "\n;"];
         }
 
         // a "*" selects the column without its name in the statement

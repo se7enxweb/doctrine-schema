@@ -9,11 +9,11 @@ declare(strict_types=1);
 namespace Ibexa\Tests\DoctrineSchema\Database\Oracle;
 
 use Ibexa\DoctrineSchema\Database\Oracle\OracleSqlTranslator;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/**
- * @covers \Ibexa\DoctrineSchema\Database\Oracle\OracleSqlTranslator
- */
+#[CoversClass(OracleSqlTranslator::class)]
 final class OracleSqlTranslatorTest extends TestCase
 {
     /**
@@ -144,9 +144,7 @@ final class OracleSqlTranslatorTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider provideStatements
-     */
+    #[DataProvider('provideStatements')]
     public function testTranslate(
         string $sql,
         string $expected
@@ -227,9 +225,7 @@ final class OracleSqlTranslatorTest extends TestCase
         self::assertSame('T', $sql->furtherRows[0]->insertTable);
     }
 
-    /**
-     * @dataProvider provideStatementsWithLongTexts
-     */
+    #[DataProvider('provideStatementsWithLongTexts')]
     public function testLongTexts(
         string $sql,
         string $expected
@@ -317,9 +313,8 @@ final class OracleSqlTranslatorTest extends TestCase
 
     /**
      * Values of such a statement are names, and go to Oracle in capitals.
-     *
-     * @dataProvider provideDictionaryStatements
      */
+    #[DataProvider('provideDictionaryStatements')]
     public function testDictionaryViews(
         bool $readsDictionary,
         string $sql
@@ -334,6 +329,8 @@ final class OracleSqlTranslatorTest extends TestCase
     {
         yield 'a view' => [true, 'SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME = ?'];
         yield 'a view with its owner' => [true, 'SELECT SEQUENCE_NAME FROM SYS.ALL_SEQUENCES WHERE SEQUENCE_OWNER = ?'];
+        yield 'a view of the columns' => [true, 'SELECT COLUMN_NAME FROM USER_TAB_COLS WHERE TABLE_NAME = ?'];
+        yield 'a view of all objects' => [true, 'SELECT OBJECT_NAME FROM ALL_OBJECTS WHERE OBJECT_NAME = ?'];
         yield 'joined views' => [
             true,
             'SELECT C.COLUMN_NAME FROM USER_TAB_COLUMNS C INNER JOIN USER_TABLES T ON T.TABLE_NAME = C.TABLE_NAME',

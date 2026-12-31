@@ -22,7 +22,6 @@ $argv = $_SERVER['argv'];
 [, $task, $database, $process, $saves] = $argv;
 $factory = new SqliteConnectionFactory(new ConnectionFactory(), new SqliteSettings(true, $argv[5] ?? 'on'));
 $connection = $factory->createConnection(['url' => 'sqlite:///' . $database]);
-$connection->setNestTransactionsWithSavepoints(true);
 
 $wait = static function (string $file): void {
     for ($i = 0; !file_exists($file) && $i < 10000; ++$i) {

@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace Ibexa\Tests\DoctrineSchema\Driver\Sqlite;
 
 use FilesystemIterator;
+use PHPUnit\Framework\Attributes\After;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
@@ -26,9 +27,7 @@ trait TemporaryDirectoryTrait
         return $this->temporaryDirectories[] = $directory;
     }
 
-    /**
-     * @after
-     */
+    #[After]
     protected function removeTemporaryDirectories(): void
     {
         foreach ($this->temporaryDirectories as $directory) {

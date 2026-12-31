@@ -10,6 +10,7 @@ namespace Ibexa\DoctrineSchema\Database\Oracle;
 
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\Comparator;
+use Doctrine\DBAL\Schema\ComparatorConfig;
 use Doctrine\DBAL\Schema\ForeignKeyConstraint;
 use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\OracleSchemaManager as DoctrineOracleSchemaManager;
@@ -36,11 +37,12 @@ final class OracleSchemaManager extends DoctrineOracleSchemaManager
     /** In bytes, see {@see OracleDbPlatform}. */
     private const int INDEXED_TEXT_LENGTH = 3000;
 
-    public function createComparator(): Comparator
+    public function createComparator(ComparatorConfig $config = new ComparatorConfig()): Comparator
     {
         return new WantedTableComparator(
-            $this->_platform,
-            parent::createComparator(),
+            $this->platform,
+            parent::createComparator($config),
+            $config,
             static function (Table $table): Table {
                 $table = WantedTableComparator::removeUpdateRules($table);
                 foreach (OracleDbPlatform::getRepeatedIndexes($table) as $index) {
@@ -52,36 +54,17 @@ final class OracleSchemaManager extends DoctrineOracleSchemaManager
         );
     }
 
-    /**
-     * @param string|null $database
-     */
-    public function listSequences($database = null): array
+    public function listSequences(): array
     {
-        return $this->removeSequencesOfIdentityColumns(parent::listSequences($database));
+        return $this->removeSequencesOfIdentityColumns(parent::listSequences());
     }
 
-    /**
-     * In the order ORDER BY TABLE_NAME gives, as Doctrine DBAL 4 does it. Doctrine DBAL 3 sorts by the position of the
-     * column only, and the same database could be exported in another order the next time.
-     *
-     * @return array<string, list<array<string, mixed>>>
-     */
-    protected function fetchTableColumnsByTable(string $databaseName): array
+    public function introspectSequences(): array
     {
-        $columns = parent::fetchTableColumnsByTable($databaseName);
-        uksort(
-            $columns,
-            // Oracle has the names in capitals: "_" comes behind the letters
-            static fn (string $a, string $b): int => strcmp(strtoupper($a), strtoupper($b)) ?: strcmp($a, $b)
-        );
-
-        return $columns;
+        return $this->removeSequencesOfIdentityColumns(parent::introspectSequences());
     }
 
-    /**
-     * @param array<string, mixed> $table
-     */
-    protected function _getPortableTableDefinition($table): string
+    protected function _getPortableTableDefinition(array $table): string
     {
         $name = parent::_getPortableTableDefinition($table);
         $unquotedName = trim($name, '"');
@@ -89,10 +72,7 @@ final class OracleSchemaManager extends DoctrineOracleSchemaManager
         return $unquotedName === '' ? $name : $unquotedName;
     }
 
-    /**
-     * @param array<string, mixed> $tableColumn
-     */
-    protected function _getPortableTableColumnDefinition($tableColumn): Column
+    protected function _getPortableTableColumnDefinition(array $tableColumn): Column
     {
         $tableColumn = array_change_key_case($tableColumn, CASE_LOWER);
         $isIdentity = stripos((string)$tableColumn['data_default'], self::IDENTITY_SEQUENCE) !== false;
@@ -115,13 +95,9 @@ final class OracleSchemaManager extends DoctrineOracleSchemaManager
         return $column;
     }
 
-    /**
-     * @param list<array<string, mixed>> $tableIndexes
-     * @param string|null $tableName
-     */
     protected function _getPortableTableIndexesList(
-        $tableIndexes,
-        $tableName = null
+        array $rows,
+        string $tableName
     ): array {
         return array_map(
             static fn (Index $index): Index => new Index(
@@ -132,14 +108,11 @@ final class OracleSchemaManager extends DoctrineOracleSchemaManager
                 $index->getFlags(),
                 $index->getOptions()
             ),
-            parent::_getPortableTableIndexesList($tableIndexes, $tableName)
+            parent::_getPortableTableIndexesList($rows, $tableName)
         );
     }
 
-    /**
-     * @param array<string, mixed> $tableForeignKey
-     */
-    protected function _getPortableTableForeignKeyDefinition($tableForeignKey): ForeignKeyConstraint
+    protected function _getPortableTableForeignKeyDefinition(array $tableForeignKey): ForeignKeyConstraint
     {
         $tableForeignKey['local'] = self::removeQuotes($tableForeignKey['local']);
         $tableForeignKey['foreign'] = self::removeQuotes($tableForeignKey['foreign']);
@@ -151,9 +124,9 @@ final class OracleSchemaManager extends DoctrineOracleSchemaManager
      * Tables and columns return their names without the quotes, indexes and foreign keys those of their columns with
      * them. The columns of a primary key would not be found among the columns of its table.
      *
-     * @param array<string> $names
+     * @param non-empty-array<string> $names
      *
-     * @return list<string>
+     * @return non-empty-list<string>
      */
     private static function removeQuotes(array $names): array
     {

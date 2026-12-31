@@ -10,6 +10,7 @@ namespace Ibexa\Tests\DoctrineSchema\Database\Sqlite;
 
 use Ibexa\DoctrineSchema\Database\Sqlite\LockFiles;
 use Ibexa\Tests\DoctrineSchema\Driver\Sqlite\TemporaryDirectoryTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -49,9 +50,7 @@ final class LockFilesTest extends TestCase
         self::assertSame($directory . '/real/new.db', LockFiles::resolve($directory . '/linked/new.db'));
     }
 
-    /**
-     * @dataProvider provideKeys
-     */
+    #[DataProvider('provideKeys')]
     public function testKeyOfAPath(
         string $path,
         string $separator,

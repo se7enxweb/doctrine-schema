@@ -8,15 +8,13 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\SqlServer;
 
-use Doctrine\DBAL\Driver\API\SQLSrv\ExceptionConverter;
-use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
-use Doctrine\DBAL\Exception\DriverException;
-use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Driver\Connection;
+use Doctrine\DBAL\Driver\Exception\NoIdentityValue;
 
 /**
  * @internal
  */
-final class SqlServerConnection implements ServerInfoAwareConnection
+final class SqlServerConnection implements Connection
 {
     /** The extension gives this type back as a text. */
     private const int TYPE_BIGINT = -5;
@@ -59,15 +57,9 @@ final class SqlServerConnection implements ServerInfoAwareConnection
         return $this->prepare($sql)->execute();
     }
 
-    /**
-     * @param mixed $value
-     * @param int $type
-     */
-    public function quote(
-        $value,
-        $type = ParameterType::STRING
-    ): string {
-        return SqlServerLiteral::fromText((string)$value);
+    public function quote(string $value): string
+    {
+        return SqlServerLiteral::fromText($value);
     }
 
     public function exec(string $sql): int
@@ -75,12 +67,9 @@ final class SqlServerConnection implements ServerInfoAwareConnection
         return $this->prepare($sql)->execute()->rowCount();
     }
 
-    /**
-     * @param string|null $name the sequence of another database, unknown here
-     */
-    public function lastInsertId($name = null): int
+    public function lastInsertId(): int
     {
-        return $this->lastInsertId ?? throw SqlServerException::noIdentityValue();
+        return $this->lastInsertId ?? throw NoIdentityValue::new();
     }
 
     /**
@@ -172,7 +161,7 @@ final class SqlServerConnection implements ServerInfoAwareConnection
         }
     }
 
-    public function beginTransaction(): bool
+    public function beginTransaction(): void
     {
         $this->checkProcess();
         if (!sqlsrv_begin_transaction($this->connection)) {
@@ -188,25 +177,9 @@ final class SqlServerConnection implements ServerInfoAwareConnection
 
             throw $exception;
         }
-
-        return true;
     }
 
-    /**
-     * Doctrine DBAL 3 passes an exception of the commit on as it is. It should be of the same kind as in a statement.
-     *
-     * @throws DriverException
-     */
-    public function commit(): bool
-    {
-        try {
-            return $this->doCommit();
-        } catch (SqlServerException $exception) {
-            throw (new SqlServerExceptionConverter(new ExceptionConverter()))->convert($exception, null);
-        }
-    }
-
-    private function doCommit(): bool
+    public function commit(): void
     {
         $this->checkProcess();
         if ($this->endOfTransaction !== null) {
@@ -222,11 +195,9 @@ final class SqlServerConnection implements ServerInfoAwareConnection
         }
 
         $this->transactionId = null;
-
-        return true;
     }
 
-    public function rollBack(): bool
+    public function rollBack(): void
     {
         $this->checkProcess();
         $this->endOfTransaction = null;
@@ -234,8 +205,6 @@ final class SqlServerConnection implements ServerInfoAwareConnection
         if (!sqlsrv_rollback($this->connection)) {
             throw SqlServerException::fromLastError();
         }
-
-        return true;
     }
 
     /**

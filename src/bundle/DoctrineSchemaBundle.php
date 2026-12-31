@@ -17,11 +17,6 @@ use Symfony\Component\HttpKernel\Bundle\Bundle;
 
 class DoctrineSchemaBundle extends Bundle
 {
-    public function getContainerExtension(): ExtensionInterface
-    {
-        return new DoctrineSchemaExtension();
-    }
-
     public function build(ContainerBuilder $container): void
     {
         parent::build($container);
@@ -31,5 +26,10 @@ class DoctrineSchemaBundle extends Bundle
             PassConfig::TYPE_BEFORE_OPTIMIZATION,
             PlatformConnectionsPass::PRIORITY
         );
+    }
+
+    public function getContainerExtension(): ExtensionInterface
+    {
+        return new DoctrineSchemaExtension();
     }
 }

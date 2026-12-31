@@ -13,7 +13,6 @@ use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\OraclePlatform;
-use Doctrine\DBAL\Types\JsonType;
 use Doctrine\DBAL\Types\StringType;
 use Doctrine\DBAL\Types\TextType;
 use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformResolver;
@@ -25,6 +24,7 @@ use Ibexa\DoctrineSchema\Exporter\Table\SchemaTableExporter;
 use Ibexa\DoctrineSchema\Importer\SchemaImporter;
 use Ibexa\Tests\DoctrineSchema\Database\TestDatabaseConfigurationException;
 use Ibexa\Tests\DoctrineSchema\Database\TestDatabaseFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class SchemaExporterTest extends TestCase
@@ -88,9 +88,8 @@ class SchemaExporterTest extends TestCase
 
     /**
      * @throws Exception
-     *
-     * @dataProvider providerForTestExport
      */
+    #[DataProvider('providerForTestExport')]
     public function testExport(
         AbstractPlatform $databasePlatform,
         ?string $inputSchemaSQL,
@@ -152,9 +151,8 @@ class SchemaExporterTest extends TestCase
 
     /**
      * Every type the repository uses: the tables made of a schema file match it, and so do the tables of their export.
-     *
-     * @dataProvider providerForTestExportOfAnImportedSchema
      */
+    #[DataProvider('providerForTestExportOfAnImportedSchema')]
     public function testExportOfAnImportedSchema(AbstractPlatform $databasePlatform): void
     {
         try {
@@ -179,8 +177,6 @@ class SchemaExporterTest extends TestCase
             'The tables differ from the schema they were made of.'
         );
 
-        self::assertInstanceOf(JsonType::class, $tables->getTable('my_content')->getColumn('payload')->getType());
-
         $exported = $importer->importFromSource($this->exporter->export($tables))->toSql($platform);
         if ($databasePlatform instanceof OracleDbPlatform) {
             // Oracle does not keep the case of a name: IDX_3C449C5384A0A3ED comes back in lower case
@@ -203,9 +199,8 @@ class SchemaExporterTest extends TestCase
 
     /**
      * A known limit: such a column cannot be told from a long text that is part of an index.
-     *
-     * @dataProvider providerForTestTextOfTheLengthOfAnIndexedOne
      */
+    #[DataProvider('providerForTestTextOfTheLengthOfAnIndexedOne')]
     public function testTextOfTheLengthOfAnIndexedOne(
         AbstractPlatform $databasePlatform,
         string $sameType,

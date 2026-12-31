@@ -8,11 +8,10 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\SqlServer;
 
-use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Driver\AbstractSQLServerDriver;
 use Doctrine\DBAL\Driver\API\ExceptionConverter;
-use Doctrine\DBAL\Platforms\AbstractPlatform;
-use Doctrine\DBAL\Schema\AbstractSchemaManager;
+use Doctrine\DBAL\Platforms\SQLServerPlatform;
+use Doctrine\DBAL\ServerVersionProvider;
 use Ibexa\DoctrineSchema\Database\DbPlatform\SqlServerDbPlatform;
 use SensitiveParameter;
 
@@ -105,19 +104,9 @@ final class SqlServerDriver extends AbstractSQLServerDriver
         return new SqlServerConnection($connection, new SqlServerSqlTranslator());
     }
 
-    public function getDatabasePlatform(): SqlServerDbPlatform
+    public function getDatabasePlatform(ServerVersionProvider $versionProvider): SQLServerPlatform
     {
         return new SqlServerDbPlatform();
-    }
-
-    /**
-     * @return AbstractSchemaManager<AbstractPlatform>
-     */
-    public function getSchemaManager(
-        Connection $conn,
-        AbstractPlatform $platform
-    ): AbstractSchemaManager {
-        return $platform->createSchemaManager($conn);
     }
 
     public function getExceptionConverter(): ExceptionConverter

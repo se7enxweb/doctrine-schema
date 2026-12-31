@@ -15,8 +15,7 @@ use Doctrine\DBAL\Platforms\MariaDBPlatform;
 use Doctrine\DBAL\Platforms\MySQL80Platform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
-use Doctrine\DBAL\Platforms\SqlitePlatform;
-use Doctrine\DBAL\Schema\Comparator;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Schema\SchemaException;
 use Ibexa\Contracts\DoctrineSchema\Exception\InvalidConfigurationException;
 use Ibexa\DoctrineSchema\Builder\SchemaBuilder;
@@ -44,7 +43,7 @@ final class DumpSqlCommand extends Command
         'mysql' => MySQLPlatform::class,
         'mariadb' => MariaDBPlatform::class,
         'postgres' => PostgreSQLPlatform::class,
-        'sqlite' => SqlitePlatform::class,
+        'sqlite' => SQLitePlatform::class,
     ];
 
     public function __construct(
@@ -104,7 +103,7 @@ final class DumpSqlCommand extends Command
             $schemaManager = $this->db->createSchemaManager();
             $fromSchema = $schemaManager->introspectSchema();
 
-            $comparator = new Comparator();
+            $comparator = $schemaManager->createComparator();
             $diff = $comparator->compareSchemas($fromSchema, $toSchema);
             $sqlStatements = $platform->getAlterSchemaSQL($diff);
         } else {

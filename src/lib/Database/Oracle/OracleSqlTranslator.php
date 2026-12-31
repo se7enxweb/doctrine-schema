@@ -53,12 +53,12 @@ final class OracleSqlTranslator
     private const array DATA_STATEMENTS = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'WITH'];
 
     /**
-     * Views that describe the tables, each as USER_... and ALL_... . The driver and Doctrine write them in capitals.
+     * The views that describe the tables, without the USER_ or ALL_ in front of them.
      */
     private const array DICTIONARY_VIEWS = [
-        'TABLES', 'TAB_COLUMNS', 'TAB_COLS', 'TAB_COMMENTS', 'COL_COMMENTS', 'TAB_IDENTITY_COLS', 'CONSTRAINTS',
-        'CONS_COLUMNS', 'INDEXES', 'IND_COLUMNS', 'SEQUENCES', 'VIEWS', 'OBJECTS', 'DEPENDENCIES', 'TRIGGERS',
-        'TRIGGER_COLS',
+        'COL_COMMENTS', 'CONSTRAINTS', 'CONS_COLUMNS', 'DEPENDENCIES', 'INDEXES', 'IND_COLUMNS', 'OBJECTS', 'SEQUENCES',
+        'TABLES', 'TAB_COLS', 'TAB_COLUMNS', 'TAB_COMMENTS', 'TAB_IDENTITY_COLS', 'TRIGGERS', 'TRIGGER_COLS', 'USERS',
+        'VIEWS',
     ];
 
     private const int CACHE_SIZE = 500;

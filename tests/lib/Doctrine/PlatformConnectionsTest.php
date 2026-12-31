@@ -12,28 +12,28 @@ use Doctrine\Bundle\DoctrineBundle\DependencyInjection\DoctrineExtension;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\OraclePlatform;
-use Doctrine\DBAL\Platforms\SQLServer2012Platform;
+use Doctrine\DBAL\Platforms\SQLServerPlatform;
+use Ibexa\Bundle\DoctrineSchema\DependencyInjection\Compiler\PlatformConnectionsPass;
 use Ibexa\Bundle\DoctrineSchema\DependencyInjection\DoctrineSchemaExtension;
 use Ibexa\Bundle\DoctrineSchema\DoctrineSchemaBundle;
 use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
 use Ibexa\DoctrineSchema\Database\DbPlatform\SqlServerDbPlatform;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * A project can have further connections to Oracle and SQL Server, and they keep the driver of Doctrine.
- *
- * @covers \Ibexa\Bundle\DoctrineSchema\DependencyInjection\Compiler\PlatformConnectionsPass
- * @covers \Ibexa\Bundle\DoctrineSchema\DoctrineSchemaBundle
  */
+#[CoversClass(PlatformConnectionsPass::class)]
 final class PlatformConnectionsTest extends TestCase
 {
     /**
-     * @dataProvider provideProjects
-     *
      * @param array<string, mixed> $parameters
      * @param list<string> $connections of the platform
      */
+    #[DataProvider('provideProjects')]
     public function testOnlyConnectionsOfThePlatformGetItsDriver(
         array $parameters,
         array $connections
@@ -54,7 +54,7 @@ final class PlatformConnectionsTest extends TestCase
                 'oracle' => in_array('oracle', $connections, true) ? OracleDbPlatform::class : OraclePlatform::class,
                 'sqlserver' => in_array('sqlserver', $connections, true)
                     ? SqlServerDbPlatform::class
-                    : SQLServer2012Platform::class,
+                    : SQLServerPlatform::class,
             ],
             $actual
         );

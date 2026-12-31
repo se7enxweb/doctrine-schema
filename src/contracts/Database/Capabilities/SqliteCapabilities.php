@@ -9,7 +9,7 @@ declare(strict_types=1);
 namespace Ibexa\Contracts\DoctrineSchema\Database\Capabilities;
 
 use Doctrine\DBAL\Platforms\AbstractPlatform;
-use Doctrine\DBAL\Platforms\SqlitePlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformName;
 
 final class SqliteCapabilities extends AbstractDatabaseCapabilities
@@ -21,7 +21,7 @@ final class SqliteCapabilities extends AbstractDatabaseCapabilities
 
     public function supportsPlatform(AbstractPlatform $platform): bool
     {
-        return $platform instanceof SqlitePlatform;
+        return $platform instanceof SQLitePlatform;
     }
 
     public function getSqlLexicalRules(): SqlLexicalRules

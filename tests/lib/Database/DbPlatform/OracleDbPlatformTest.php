@@ -8,13 +8,11 @@ declare(strict_types=1);
 
 namespace Ibexa\Tests\DoctrineSchema\Database\DbPlatform;
 
-use Doctrine\DBAL\Schema\Table;
 use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
-/**
- * @covers \Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform
- */
+#[CoversClass(OracleDbPlatform::class)]
 final class OracleDbPlatformTest extends TestCase
 {
     /**
@@ -22,17 +20,14 @@ final class OracleDbPlatformTest extends TestCase
      */
     public function testDropsATableWithItsCounter(): void
     {
-        $platform = new OracleDbPlatform();
-
-        self::assertSame('DROP TABLE t PURGE', $platform->getDropTableSQL('t'));
-        self::assertSame('DROP TABLE t PURGE', $platform->getDropTableSQL(new Table('t')));
+        self::assertSame('DROP TABLE t PURGE', (new OracleDbPlatform())->getDropTableSQL('t'));
     }
 
     public function testDropsATableForAReinstallation(): void
     {
         self::assertSame(
             'DROP TABLE t CASCADE CONSTRAINTS PURGE',
-            (new OracleDbPlatform())->getDropTableForReinstallationSQL(new Table('t'))
+            (new OracleDbPlatform())->getDropTableForReinstallationSQL('t')
         );
     }
 }

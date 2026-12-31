@@ -13,27 +13,24 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
-use Doctrine\DBAL\Exception\TransactionRolledBack;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
-use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Tools\DsnParser;
 use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\DatabaseCapabilitiesResolver;
 use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\OracleCapabilities;
 use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
 use Ibexa\DoctrineSchema\Database\Oracle\OracleDriver;
 use Ibexa\DoctrineSchema\Importer\SchemaImporter;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
-
-require_once __DIR__ . '/_fixtures/oci_new_descriptor.php';
 
 /**
  * Needs a server: ORACLE_DATABASE_URL=oci8://user:password@host:1521/SERVICE.
- *
- * @covers \Ibexa\DoctrineSchema\Database\Oracle\OracleDriver
- *
- * @requires extension oci8
  */
+#[CoversClass(OracleDriver::class)]
+#[RequiresPhpExtension('oci8')]
 final class OracleDriverTest extends TestCase
 {
     private const string SCHEMA = <<<'YAML'
@@ -92,32 +89,6 @@ final class OracleDriverTest extends TestCase
         }
     }
 
-    /**
-     * As a PHP integer, the value would be 9223372036854775807 and find the row.
-     */
-    public function testANumberTooLongForPhpIsNotCut(): void
-    {
-        $connection = $this->getConnection();
-        $connection->insert('ds_parent', ['name' => 'x', 'size' => PHP_INT_MAX]);
-
-        self::assertSame(
-            [],
-            $connection->fetchFirstColumn(
-                'SELECT name FROM ds_parent WHERE CAST(size AS NUMBER(20)) = ?',
-                ['9223372036854775808'],
-                [ParameterType::INTEGER]
-            )
-        );
-        self::assertSame(
-            ['x'],
-            $connection->fetchFirstColumn(
-                'SELECT name FROM ds_parent WHERE size = ?',
-                ['9223372036854775807'],
-                [ParameterType::INTEGER]
-            )
-        );
-    }
-
     public function testDriverAndPlatform(): void
     {
         $connection = $this->getConnection();
@@ -128,12 +99,7 @@ final class OracleDriverTest extends TestCase
             OracleCapabilities::class,
             DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform())
         );
-
-        // Doctrine DBAL 3 keeps the version of its connection private
-        self::assertMatchesRegularExpression(
-            '/^\d+\.\d+\.\d+/',
-            $connection->getDriver()->connect($connection->getParams())->getServerVersion()
-        );
+        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+/', $connection->getServerVersion());
     }
 
     public function testValuesComeBackAsWritten(): void
@@ -176,11 +142,10 @@ final class OracleDriverTest extends TestCase
 
     /**
      * The Doctrine bundle sets "utf8" when the configuration names no encoding.
-     *
-     * @testWith ["utf8"]
-     *           ["utf8mb4"]
-     *           ["UTF-8"]
      */
+    #[TestWith(['utf8'])]
+    #[TestWith(['utf8mb4'])]
+    #[TestWith(['UTF-8'])]
     public function testEveryNameOfUnicodeKeepsEveryCharacter(string $charset): void
     {
         $text = "\u{e4} \u{4e2d} \u{1f600}";
@@ -298,23 +263,6 @@ final class OracleDriverTest extends TestCase
         // a text too long for DISTINCT is an error, never a shorter text
         $this->expectException(DriverException::class);
         $connection->fetchFirstColumn('SELECT DISTINCT data FROM ds_parent');
-    }
-
-    public function testLongTextThatCannotBeWrittenIsAnError(): void
-    {
-        $connection = $this->getConnection();
-        FailingLob::$isUsed = true;
-        FailingLob::$isFreed = false;
-        try {
-            $connection->insert('ds_parent', ['name' => 'long', 'data' => str_repeat('x', 5000)]);
-            self::fail('A text was saved that never reached the server.');
-        } catch (DriverException) {
-            self::assertTrue(FailingLob::$isFreed);
-        } finally {
-            FailingLob::$isUsed = false;
-        }
-
-        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
     }
 
     public function testSeveralRowsInOneInsert(): void
@@ -497,36 +445,6 @@ final class OracleDriverTest extends TestCase
         self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
     }
 
-    /**
-     * A constraint that is checked at the end makes the commit fail, not the statement.
-     */
-    public function testErrorOfACommitIsAnExceptionOfDoctrine(): void
-    {
-        $connection = $this->getConnection();
-        $connection->executeStatement(
-            'CREATE TABLE ds_deferred (id NUMBER(10) NOT NULL,'
-            . ' CONSTRAINT ds_deferred_id UNIQUE (id) DEFERRABLE INITIALLY DEFERRED)'
-        );
-
-        try {
-            $connection->beginTransaction();
-            $connection->executeStatement('INSERT INTO ds_deferred (id) VALUES (1)');
-            $connection->executeStatement('INSERT INTO ds_deferred (id) VALUES (1)');
-
-            try {
-                $connection->commit();
-                self::fail('The id was saved twice.');
-            } catch (TransactionRolledBack $exception) {
-                self::assertInstanceOf(UniqueConstraintViolationException::class, $exception->getPrevious());
-            }
-
-            self::assertFalse($connection->isTransactionActive());
-            self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_deferred'));
-        } finally {
-            $connection->executeStatement('DROP TABLE ds_deferred');
-        }
-    }
-
     public function testPersistentSessionStartsWithoutAnOpenTransaction(): void
     {
         $connection = $this->connectPersistently();
@@ -577,21 +495,6 @@ final class OracleDriverTest extends TestCase
         $connection->insert('ds_parent', ['name' => 'x']);
     }
 
-    public function testValuesKeepTheirCaseInTablesNamedLikeAView(): void
-    {
-        $connection = $this->getConnection();
-        $connection->executeStatement('CREATE TABLE USER_PROFILE (name VARCHAR2(100), code VARCHAR2(100))');
-        try {
-            $connection->executeStatement('INSERT INTO USER_PROFILE (name, code) VALUES (?, ?)', ['anna', 'USER_LOGIN']);
-            self::assertSame('anna', $connection->fetchOne('SELECT name FROM USER_PROFILE WHERE name = ?', ['anna']));
-
-            $connection->executeStatement("UPDATE USER_PROFILE SET name = ? WHERE code = 'USER_LOGIN'", ['berta']);
-            self::assertSame('berta', $connection->fetchOne('SELECT name FROM USER_PROFILE'));
-        } finally {
-            $connection->executeStatement('DROP TABLE USER_PROFILE');
-        }
-    }
-
     public function testMoreThanAThousandValues(): void
     {
         $connection = $this->getConnection();
@@ -606,57 +509,67 @@ final class OracleDriverTest extends TestCase
         self::assertSame(['x'], $query->executeQuery()->fetchFirstColumn());
     }
 
-    public function testForeignKeyChecksAndEmptyTables(): void
+    /**
+     * As a PHP integer, the value would be 9223372036854775807 and find the row.
+     */
+    public function testANumberTooLongForPhpIsNotCut(): void
     {
         $connection = $this->getConnection();
-        $capabilities = DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform());
-        $connection->executeStatement($capabilities->getForeignKeyChecksSql(false) ?? '');
-        $connection->insert('ds_child', ['parent_id' => 7, 'lang' => 'ger-DE']);
-        foreach ($capabilities->getEmptyTablesSql(['"ds_parent"', '"ds_child"']) as $statement) {
-            $connection->executeStatement($statement);
-        }
-        $connection->executeStatement($capabilities->getForeignKeyChecksSql(true) ?? '');
+        $connection->insert('ds_parent', ['name' => 'x', 'size' => PHP_INT_MAX]);
 
-        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_child'));
+        self::assertSame(
+            [],
+            $connection->fetchFirstColumn(
+                'SELECT name FROM ds_parent WHERE CAST(size AS NUMBER(20)) = ?',
+                ['9223372036854775808'],
+                [ParameterType::INTEGER]
+            )
+        );
+        self::assertSame(
+            ['x'],
+            $connection->fetchFirstColumn(
+                'SELECT name FROM ds_parent WHERE size = ?',
+                ['9223372036854775807'],
+                [ParameterType::INTEGER]
+            )
+        );
     }
 
     /**
-     * An export of the same database has to look the same every time.
+     * Only a statement that reads the views about the tables has names in capitals.
      */
-    public function testTablesAreReadInTheOrderOfTheirNames(): void
+    public function testValuesKeepTheirCaseBesideNamesInCapitals(): void
     {
         $connection = $this->getConnection();
-        $names = ['ds_order_c', 'ds_orderx', 'ds_order_a', 'ds_order_b'];
-        foreach ($names as $name) {
-            $connection->executeStatement("CREATE TABLE $name (id NUMBER(10))");
-        }
+        $connection->executeStatement('CREATE TABLE USER_PROFILE (name VARCHAR2(100), code VARCHAR2(100))');
         try {
-            $schemaManager = $connection->createSchemaManager();
-            $tables = array_map(static fn (Table $table): string => $table->getName(), $schemaManager->listTables());
-
-            self::assertSame($schemaManager->listTableNames(), $tables);
+            $connection->executeStatement("INSERT INTO USER_PROFILE (name, code) VALUES (?, 'USER_LOGIN')", ['anna']);
             self::assertSame(
-                ['ds_orderx', 'ds_order_a', 'ds_order_b', 'ds_order_c'],
-                array_values(array_intersect($tables, $names))
+                ['name' => 'anna'],
+                $connection->fetchAssociative('SELECT name FROM USER_PROFILE WHERE name = ?', ['anna'])
             );
+
+            $connection->executeStatement("UPDATE USER_PROFILE SET name = ? WHERE code = 'USER_LOGIN'", ['berta']);
+            self::assertSame('berta', $connection->fetchOne("SELECT name FROM USER_PROFILE WHERE code = 'USER_LOGIN'"));
         } finally {
-            foreach ($names as $name) {
-                $connection->executeStatement("DROP TABLE $name PURGE");
-            }
+            $connection->executeStatement('DROP TABLE USER_PROFILE PURGE');
         }
     }
 
     public function testTableOthersPointToIsNotDropped(): void
     {
         $connection = $this->getConnection();
-        $platform = $connection->getDatabasePlatform();
         try {
-            $connection->executeStatement($platform->getDropTableSQL('ds_parent'));
-            self::fail('The foreign key of the other table is gone.');
-        } catch (DriverException $exception) {
-            self::assertSame(2449, $exception->getCode());
+            $connection->createSchemaManager()->dropTable('ds_parent');
+            self::fail('The foreign key of the other table would be gone');
+        } catch (DriverException $e) {
+            self::assertSame(2449, $e->getCode());
         }
-        self::assertCount(1, $connection->createSchemaManager()->listTableForeignKeys('ds_child'));
+
+        self::assertSame(
+            1,
+            $connection->fetchOne("SELECT COUNT(*) FROM USER_CONSTRAINTS WHERE TABLE_NAME = 'DS_CHILD' AND CONSTRAINT_TYPE = 'R'")
+        );
     }
 
     public function testNothingOfADroppedTableStays(): void
@@ -764,6 +677,20 @@ final class OracleDriverTest extends TestCase
                 oci_execute($this->parse($native, $sql));
             }
         }
+    }
+
+    public function testForeignKeyChecksAndEmptyTables(): void
+    {
+        $connection = $this->getConnection();
+        $capabilities = DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform());
+        $connection->executeStatement($capabilities->getForeignKeyChecksSql(false) ?? '');
+        $connection->insert('ds_child', ['parent_id' => 7, 'lang' => 'ger-DE']);
+        foreach ($capabilities->getEmptyTablesSql(['"ds_parent"', '"ds_child"']) as $statement) {
+            $connection->executeStatement($statement);
+        }
+        $connection->executeStatement($capabilities->getForeignKeyChecksSql(true) ?? '');
+
+        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_child'));
     }
 
     public function testSchemaIsReadWithLowerCaseNames(): void

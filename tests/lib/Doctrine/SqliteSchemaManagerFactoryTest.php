@@ -14,19 +14,24 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
-use Doctrine\DBAL\Platforms\SqlitePlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Schema\AbstractSchemaManager;
 use Doctrine\DBAL\Schema\DefaultSchemaManagerFactory;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Schema\SchemaManagerFactory;
-use Doctrine\DBAL\Schema\SqliteSchemaManager as DoctrineSqliteSchemaManager;
+use Doctrine\DBAL\Schema\SQLiteSchemaManager as DoctrineSqliteSchemaManager;
 use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Types\Type;
 use Doctrine\DBAL\Types\Types;
 use Ibexa\Bundle\DoctrineSchema\Doctrine\SqliteSchemaManagerFactory;
 use Ibexa\Bundle\DoctrineSchema\DoctrineSchemaBundle;
+use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
+use Ibexa\DoctrineSchema\Database\DbPlatform\SqlServerDbPlatform;
+use Ibexa\DoctrineSchema\Database\Oracle\OracleSchemaManager;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSchemaManager;
+use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerSchemaManager;
 use Ibexa\Tests\DoctrineSchema\Driver\Sqlite\TemporaryDirectoryTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Component\Config\Loader\LoaderInterface;
@@ -38,10 +43,9 @@ final class SqliteSchemaManagerFactoryTest extends TestCase
     use TemporaryDirectoryTrait;
 
     /**
-     * @dataProvider provideVirtualTables
-     *
      * @param string[] $contentTables
      */
+    #[DataProvider('provideVirtualTables')]
     public function testVirtualTablesAreNoPartOfTheSchema(
         string $definition,
         array $contentTables
@@ -60,6 +64,7 @@ final class SqliteSchemaManagerFactoryTest extends TestCase
         $schemaManager = $connection->createSchemaManager();
         self::assertSame(['article', 'audit_search_note'], $this->getTableNames($schemaManager->introspectSchema()->getTables()));
         self::assertSame(['article', 'audit_search_note'], $this->getTableNames($schemaManager->listTables()));
+        self::assertSame(['article', 'audit_search_note'], $this->getTableNames($schemaManager->introspectTables()));
         $names = array_map(strtolower(...), $schemaManager->listTableNames());
         foreach ($contentTables as $table) {
             self::assertContains($table, $names, 'the names of all tables are listed');
@@ -192,7 +197,7 @@ final class SqliteSchemaManagerFactoryTest extends TestCase
         );
 
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-        $ofTheProject = new class($connection, new SqlitePlatform()) extends DoctrineSqliteSchemaManager {};
+        $ofTheProject = new class($connection, new SQLitePlatform()) extends DoctrineSqliteSchemaManager {};
         $inner = self::createStub(SchemaManagerFactory::class);
         $inner->method('createSchemaManager')->willReturn($ofTheProject);
         self::assertSame($ofTheProject, (new SqliteSchemaManagerFactory($inner))->createSchemaManager($connection));
@@ -208,11 +213,25 @@ final class SqliteSchemaManagerFactoryTest extends TestCase
         );
     }
 
-    public function testBothFactoriesOfDoctrineBundleAreDecorated(): void
-    {
-        $dbal = ['schema_manager_factory' => 'doctrine.dbal.default_schema_manager_factory'];
+    #[DataProvider('provideOtherPlatforms')]
+    public function testTheSchemaManagersOfThisPackageAreReturnedAsTheyAre(
+        AbstractPlatform $platform,
+        string $expectedClass
+    ): void {
+        $connection = self::createStub(Connection::class);
+        $connection->method('getDatabasePlatform')->willReturn($platform);
+        $factory = new SqliteSchemaManagerFactory(new DefaultSchemaManagerFactory());
 
-        self::assertInstanceOf(SqliteSchemaManager::class, $this->createSchemaManagerOfAProject($dbal, []));
+        self::assertSame($expectedClass, $factory->createSchemaManager($connection)::class);
+    }
+
+    /**
+     * @return iterable<string, array{AbstractPlatform, class-string}>
+     */
+    public static function provideOtherPlatforms(): iterable
+    {
+        yield 'Oracle' => [new OracleDbPlatform(), OracleSchemaManager::class];
+        yield 'SQL Server' => [new SqlServerDbPlatform(), SqlServerSchemaManager::class];
     }
 
     /**
@@ -293,7 +312,7 @@ final class SqliteSchemaManagerFactoryTest extends TestCase
      */
     private function getTableNames(array $tables): array
     {
-        $names = array_map(static fn (Table $table): string => $table->getName(), $tables);
+        $names = array_map(static fn (Table $table): string => $table->getObjectName()->getUnqualifiedName()->getValue(), $tables);
         sort($names);
 
         return $names;

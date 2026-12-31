@@ -9,7 +9,6 @@ declare(strict_types=1);
 namespace Ibexa\DoctrineSchema\Database\Oracle;
 
 use Doctrine\DBAL\Driver\AbstractException;
-use Throwable;
 
 /**
  * @internal
@@ -27,10 +26,5 @@ final class OracleException extends AbstractException
         }
 
         return new self($error['message'], null, $error['code']);
-    }
-
-    public static function noIdentityValue(?Throwable $previous = null): self
-    {
-        return new self('The last INSERT gave no new id.', null, 0, $previous);
     }
 }

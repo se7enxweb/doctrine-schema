@@ -8,11 +8,10 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\Oracle;
 
-use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Driver\AbstractOracleDriver;
 use Doctrine\DBAL\Driver\API\ExceptionConverter;
-use Doctrine\DBAL\Platforms\AbstractPlatform;
-use Doctrine\DBAL\Schema\AbstractSchemaManager;
+use Doctrine\DBAL\Platforms\OraclePlatform;
+use Doctrine\DBAL\ServerVersionProvider;
 use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
 use SensitiveParameter;
 use WeakReference;
@@ -45,10 +44,15 @@ final class OracleDriver extends AbstractOracleDriver
         #[SensitiveParameter]
         array $params,
     ): OracleConnection {
+        if (isset($params['dbname']) && !isset($params['servicename']) && !isset($params['sid'])) {
+            $params['servicename'] = $params['dbname'];
+        }
+        unset($params['dbname'], $params['service']);
+
         $arguments = [
             (string)($params['user'] ?? ''),
             (string)($params['password'] ?? ''),
-            $this->getEasyConnectString($this->nameService($params)),
+            $this->getEasyConnectString($params),
             $this->getCharacterSet($params['charset'] ?? null),
         ];
         $isPersistent = !empty($params['persistent']);
@@ -81,42 +85,14 @@ final class OracleDriver extends AbstractOracleDriver
         return $oracleConnection;
     }
 
-    public function getDatabasePlatform(): OracleDbPlatform
+    public function getDatabasePlatform(ServerVersionProvider $versionProvider): OraclePlatform
     {
         return new OracleDbPlatform();
-    }
-
-    /**
-     * @return AbstractSchemaManager<AbstractPlatform>
-     */
-    public function getSchemaManager(
-        Connection $conn,
-        AbstractPlatform $platform
-    ): AbstractSchemaManager {
-        return $platform->createSchemaManager($conn);
     }
 
     public function getExceptionConverter(): ExceptionConverter
     {
         return new OracleExceptionConverter(parent::getExceptionConverter());
-    }
-
-    /**
-     * The name in the address is the one of a service. Doctrine DBAL 3 takes it for a SID unless "service" is set.
-     *
-     * @param array<string, mixed> $params
-     *
-     * @return array<string, mixed>
-     */
-    private function nameService(array $params): array
-    {
-        if (isset($params['sid']) && !isset($params['servicename'])) {
-            unset($params['service']);
-
-            return ['servicename' => $params['sid']] + $params;
-        }
-
-        return ['service' => true] + $params;
     }
 
     /**

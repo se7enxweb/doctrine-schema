@@ -24,12 +24,6 @@ class DoctrineSchemaExtension extends Extension
 {
     public const string EXTENSION_NAME = 'ibexa_doctrine_schema';
 
-    /** DoctrineBundle has one of them or both, and a connection uses either unless the project names its own. */
-    private const array SCHEMA_MANAGER_FACTORIES = [
-        'doctrine.dbal.default_schema_manager_factory',
-        'doctrine.dbal.legacy_schema_manager_factory',
-    ];
-
     /**
      * Override default extension alias name to include Ibexa vendor in name.
      */
@@ -117,11 +111,13 @@ class DoctrineSchemaExtension extends Extension
      */
     private function registerSqliteSchemaManager(ContainerBuilder $container): void
     {
-        foreach (self::SCHEMA_MANAGER_FACTORIES as $factory) {
-            $id = $factory . '.ibexa_sqlite';
-            $container->register($id, SqliteSchemaManagerFactory::class)
-                ->setDecoratedService($factory, null, 0, ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
-                ->setArguments([new Reference($id . '.inner')]);
-        }
+        $container->register(SqliteSchemaManagerFactory::class, SqliteSchemaManagerFactory::class)
+            ->setDecoratedService(
+                'doctrine.dbal.default_schema_manager_factory',
+                null,
+                0,
+                ContainerInterface::IGNORE_ON_INVALID_REFERENCE
+            )
+            ->setArguments([new Reference(SqliteSchemaManagerFactory::class . '.inner')]);
     }
 }

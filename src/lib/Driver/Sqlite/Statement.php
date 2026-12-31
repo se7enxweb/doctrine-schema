@@ -32,11 +32,8 @@ final class Statement extends AbstractStatementMiddleware
         $this->kind = StatementKind::of($sql);
     }
 
-    /**
-     * @param array<int|string, mixed>|null $params
-     */
-    public function execute($params = null): Result
+    public function execute(): Result
     {
-        return $this->connection->run($this->kind, fn (): Result => parent::execute($params), $this->sql);
+        return $this->connection->run($this->kind, fn (): Result => parent::execute(), $this->sql);
     }
 }

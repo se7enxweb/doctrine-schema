@@ -10,11 +10,11 @@ namespace Ibexa\Tests\DoctrineSchema\Database\SqlServer;
 
 use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerParameter;
 use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerSqlTranslator;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/**
- * @covers \Ibexa\DoctrineSchema\Database\SqlServer\SqlServerSqlTranslator
- */
+#[CoversClass(SqlServerSqlTranslator::class)]
 final class SqlServerSqlTranslatorTest extends TestCase
 {
     /**
@@ -96,9 +96,8 @@ final class SqlServerSqlTranslatorTest extends TestCase
 
     /**
      * @param list<int|string> $keys
-     *
-     * @dataProvider provideStatements
      */
+    #[DataProvider('provideStatements')]
     public function testTranslate(
         string $sql,
         string $expected,
@@ -112,9 +111,8 @@ final class SqlServerSqlTranslatorTest extends TestCase
 
     /**
      * @param array<string, string> $expected
-     *
-     * @dataProvider provideRenamedColumns
      */
+    #[DataProvider('provideRenamedColumns')]
     public function testRenamedColumnKeepsItsNameInTheResult(
         string $sql,
         array $expected

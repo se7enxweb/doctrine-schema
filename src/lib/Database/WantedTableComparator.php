@@ -11,6 +11,7 @@ namespace Ibexa\DoctrineSchema\Database;
 use Closure;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Schema\Comparator;
+use Doctrine\DBAL\Schema\ComparatorConfig;
 use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Schema\TableDiff;
 
@@ -28,16 +29,17 @@ final class WantedTableComparator extends Comparator
     public function __construct(
         AbstractPlatform $platform,
         private readonly Comparator $comparator,
+        ComparatorConfig $config,
         private readonly Closure $removeUnsupported
     ) {
-        parent::__construct($platform);
+        parent::__construct($platform, $config);
     }
 
     public function compareTables(
-        Table $fromTable,
-        Table $toTable
+        Table $oldTable,
+        Table $newTable
     ): TableDiff {
-        return $this->comparator->compareTables($fromTable, ($this->removeUnsupported)(clone $toTable));
+        return $this->comparator->compareTables($oldTable, ($this->removeUnsupported)(clone $newTable));
     }
 
     public static function removeUpdateRules(Table $table): Table
@@ -49,7 +51,7 @@ final class WantedTableComparator extends Comparator
 
             $options = $foreignKey->getOptions();
             unset($options['onUpdate']);
-            $table->removeForeignKey($foreignKey->getName());
+            $table->dropForeignKey($foreignKey->getName());
             $table->addForeignKeyConstraint(
                 $foreignKey->getForeignTableName(),
                 array_values($foreignKey->getLocalColumns()),

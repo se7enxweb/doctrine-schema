@@ -18,14 +18,16 @@ use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Logging\Middleware as LoggingMiddleware;
-use Doctrine\DBAL\ParameterType;
-use Doctrine\DBAL\Platforms\SqlitePlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware;
 use Ibexa\DoctrineSchema\Database\Resilience\ResilienceOptions;
+use Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use Ibexa\Tests\DoctrineSchema\Driver\Sqlite\TemporaryDirectoryTrait;
 use PDO;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Stringable;
@@ -35,12 +37,10 @@ use Stringable;
  *
  * The server is the one of MYSQL_DATABASE_URL, POSTGRES_DATABASE_URL, ORACLE_DATABASE_URL or SQLSERVER_DATABASE_URL.
  * Oracle needs ORACLE_ADMIN_URL too, for a user who may end sessions.
- *
- * @covers \Ibexa\DoctrineSchema\Database\Resilience\ResilientConnection
- * @covers \Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware
- *
- * @group resilience
  */
+#[CoversClass(ResilientConnection::class)]
+#[CoversClass(ResilienceMiddleware::class)]
+#[Group('resilience')]
 final class RealDatabaseTest extends TestCase
 {
     use TemporaryDirectoryTrait;
@@ -68,27 +68,6 @@ final class RealDatabaseTest extends TestCase
         $this->getServer()->cut($connection);
 
         self::assertSame(0, (int)$statement->executeQuery()->fetchOne());
-        self::assertCount(1, $this->messages);
-    }
-
-    public function testVariableChangedSinceTheLastRunCountsAfterTheServerCutTheConnection(): void
-    {
-        $connection = $this->connectToServer($this->switchedOn());
-        $this->createTable($connection);
-        $connection->executeStatement('UPDATE resilience SET total = id');
-        $statement = $connection->prepare('SELECT total FROM resilience WHERE id = ?');
-        $id = 7;
-        $statement->bindParam(1, $id, ParameterType::INTEGER);
-        self::assertSame(7, (int)$statement->executeQuery()->fetchOne());
-
-        $id = 9;
-        $this->getServer()->cut($connection);
-        self::assertSame(9, (int)$statement->executeQuery()->fetchOne());
-        self::assertCount(1, $this->messages);
-
-        // the statement of the new connection reads the variable too
-        $id = 11;
-        self::assertSame(11, (int)$statement->executeQuery()->fetchOne());
         self::assertCount(1, $this->messages);
     }
 
@@ -147,26 +126,6 @@ final class RealDatabaseTest extends TestCase
         self::assertNotSame([], $this->messages, 'There was no deadlock.');
         // 10 of the rival and 1 of this statement
         self::assertSame([11, 11], [$this->getTotal(1), $this->getTotal(2)]);
-    }
-
-    /**
-     * @testWith ["UPDATE resilience SET total = total + ? WHERE id IN (?, ?)", [3, 1, 2]]
-     *           ["UPDATE resilience SET total = total + :more WHERE id IN (:one, :two)", {"more": 3, "one": 1, "two": 2}]
-     *
-     * @param array<int|string, int> $values
-     */
-    public function testValuesGivenWithTheRunAreSentAgainAfterADeadlock(
-        string $sql,
-        array $values
-    ): void {
-        $connection = $this->connectToServer($this->switchedOn());
-        $this->createTable($connection);
-        $statement = $connection->prepare($sql);
-
-        $this->runIntoDeadlock($connection, static fn (): int => $statement->executeStatement($values));
-
-        self::assertNotSame([], $this->messages, 'There was no deadlock.');
-        self::assertSame([13, 13], [$this->getTotal(1), $this->getTotal(2)]);
     }
 
     public function testSeveralStatementsAreNotSentAgainAfterADeadlockInTheSecond(): void
@@ -373,7 +332,7 @@ final class RealDatabaseTest extends TestCase
 
     private function createTable(Connection $connection): void
     {
-        if ($connection->getDatabasePlatform() instanceof SqlitePlatform) {
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
             $connection->executeStatement('DROP TABLE IF EXISTS resilience');
         } else {
             $this->getServer()->dropTable($connection, 'resilience');
@@ -396,14 +355,14 @@ final class RealDatabaseTest extends TestCase
 
     private function runIntoDeadlock(
         Connection $connection,
-        string|Closure $update = 'UPDATE resilience SET total = total + 1 WHERE id IN (1, 2)'
+        string $sql = 'UPDATE resilience SET total = total + 1 WHERE id IN (1, 2)'
     ): void {
         $process = $this->startScript('rival.php');
         $exitCode = -1;
         try {
             self::assertSame("ready\n", fgets($process['output']), (string)file_get_contents($process['errors']));
             // takes row 1, then waits for row 2
-            is_string($update) ? $connection->executeStatement($update) : $update();
+            $connection->executeStatement($sql);
         } finally {
             $exitCode = $this->waitFor($process);
         }

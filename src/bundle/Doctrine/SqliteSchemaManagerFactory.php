@@ -10,10 +10,10 @@ namespace Ibexa\Bundle\DoctrineSchema\Doctrine;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
-use Doctrine\DBAL\Platforms\SqlitePlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Schema\AbstractSchemaManager;
 use Doctrine\DBAL\Schema\SchemaManagerFactory;
-use Doctrine\DBAL\Schema\SqliteSchemaManager as DoctrineSqliteSchemaManager;
+use Doctrine\DBAL\Schema\SQLiteSchemaManager as DoctrineSqliteSchemaManager;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSchemaManager;
 
 /**
@@ -35,7 +35,7 @@ final readonly class SqliteSchemaManagerFactory implements SchemaManagerFactory
     {
         $schemaManager = $this->innerFactory->createSchemaManager($connection);
         $platform = $connection->getDatabasePlatform();
-        if ($schemaManager::class !== DoctrineSqliteSchemaManager::class || !$platform instanceof SqlitePlatform) {
+        if ($schemaManager::class !== DoctrineSqliteSchemaManager::class || !$platform instanceof SQLitePlatform) {
             return $schemaManager;
         }
 

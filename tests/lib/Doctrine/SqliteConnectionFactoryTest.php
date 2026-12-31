@@ -21,9 +21,9 @@ use Ibexa\Bundle\DoctrineSchema\DoctrineSchemaBundle;
 use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use Ibexa\Tests\DoctrineSchema\Driver\Sqlite\TemporaryDirectoryTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
-use ReflectionMethod;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -40,9 +40,8 @@ final class SqliteConnectionFactoryTest extends TestCase
 
     /**
      * @param array<string, mixed> $params
-     *
-     * @dataProvider provideOtherConnections
      */
+    #[DataProvider('provideOtherConnections')]
     public function testOtherConnectionsAreTheOnesOfTheDecoratedFactory(array $params): void
     {
         $expected = (new ConnectionFactory())->createConnection($params);
@@ -127,17 +126,10 @@ final class SqliteConnectionFactoryTest extends TestCase
      */
     public function testTheConnectionCanBeALazyService(): void
     {
-        if (\PHP_VERSION_ID < 80400) {
-            self::markTestSkipped('PHP has lazy objects since 8.4.');
-        }
-
         $path = $this->createTemporaryDirectory() . '/data.db';
-        // this line supports PHP 8.3 too, whose reflection does not have the method
-        $connection = (new ReflectionMethod(ReflectionClass::class, 'newLazyProxy'))->invoke(
-            new ReflectionClass(Connection::class),
+        $connection = (new ReflectionClass(Connection::class))->newLazyProxy(
             fn (): Connection => $this->createConnection(['driver' => 'pdo_sqlite', 'path' => $path])
         );
-        self::assertInstanceOf(Connection::class, $connection);
 
         self::assertTrue($this->isWriterQueued($connection, $path));
     }
@@ -249,7 +241,7 @@ final class SqliteConnectionFactoryTest extends TestCase
         SqliteSettings $settings = new SqliteSettings()
     ): Connection {
         return (new SqliteConnectionFactory(new ConnectionFactory(), $settings))
-            ->createConnection($params, $config, null, $mappingTypes);
+            ->createConnection($params, $config, $mappingTypes);
     }
 
     /**

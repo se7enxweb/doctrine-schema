@@ -13,33 +13,31 @@ use Doctrine\DBAL\Platforms\MariaDBPlatform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\OraclePlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
-use Doctrine\DBAL\Platforms\SqlitePlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Platforms\SQLServerPlatform;
 use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformName;
 use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformResolver;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/**
- * @covers \Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformResolver
- */
+#[CoversClass(DatabasePlatformResolver::class)]
 final class DatabasePlatformResolverTest extends TestCase
 {
     /**
      * @return iterable<string, array{AbstractPlatform, DatabasePlatformName}>
      */
-    public function providePlatforms(): iterable
+    public static function providePlatforms(): iterable
     {
         yield 'MySQL' => [new MySQLPlatform(), DatabasePlatformName::MySQL];
         yield 'MariaDB' => [new MariaDBPlatform(), DatabasePlatformName::MySQL];
         yield 'PostgreSQL' => [new PostgreSQLPlatform(), DatabasePlatformName::PostgreSQL];
-        yield 'SQLite' => [new SqlitePlatform(), DatabasePlatformName::SQLite];
+        yield 'SQLite' => [new SQLitePlatform(), DatabasePlatformName::SQLite];
         yield 'Oracle' => [new OraclePlatform(), DatabasePlatformName::Oracle];
         yield 'SQL Server' => [new SQLServerPlatform(), DatabasePlatformName::SQLServer];
     }
 
-    /**
-     * @dataProvider providePlatforms
-     */
+    #[DataProvider('providePlatforms')]
     public function testResolveName(
         AbstractPlatform $platform,
         DatabasePlatformName $expectedName
@@ -50,7 +48,7 @@ final class DatabasePlatformResolverTest extends TestCase
     public function testResolveNameReturnsNullForUnrecognizedPlatform(): void
     {
         self::assertNull(
-            DatabasePlatformResolver::resolveName($this->createMock(AbstractPlatform::class))
+            DatabasePlatformResolver::resolveName(self::createStub(AbstractPlatform::class))
         );
     }
 
@@ -60,7 +58,7 @@ final class DatabasePlatformResolverTest extends TestCase
     public function testEveryCaseIsResolvable(): void
     {
         $resolved = [];
-        foreach ($this->providePlatforms() as [$platform]) {
+        foreach (self::providePlatforms() as [$platform]) {
             $resolved[] = DatabasePlatformResolver::resolveName($platform);
         }
 

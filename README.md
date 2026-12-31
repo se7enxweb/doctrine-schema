@@ -1,26 +1,3 @@
-<!-- 7x fork section -->
-# se7enxweb/doctrine-schema
-
-**7x fork of [ibexa/doctrine-schema](https://github.com/ibexa/doctrine-schema) for the Exponential Platform DXP 5.x line**, maintained by
-[7x](https://se7enx.com).
-
-- Composer package `se7enxweb/doctrine-schema`. It replaces `ibexa/doctrine-schema`, so every package that requires the upstream name installs
-  this fork instead.
-- It requires 7x packages (`se7enxweb/*`) only, never the upstream `ibexa/*` names.
-- Symfony comes from [7x Synergy](https://github.com/se7enxweb/synergy) `~7.4.29`, the 7x continuation of Symfony.
-- PHP >=8.3 <8.8.
-- Versions continue upstream's numbering with a fourth position: upstream 5.0.11 is followed by 5.0.11.1,
-  5.0.11.2 and so on, so a 7x release always sorts above the upstream release it replaces.
-
-```bash
-composer require se7enxweb/doctrine-schema:^5.0.11.1
-```
-
-Issues and pull requests: https://github.com/se7enxweb/doctrine-schema. The upstream README follows unchanged.
-
----
-<!-- /7x fork section -->
-
 # Doctrine Schema Bundle
 
 This Symfony Bundle provides basic abstraction layer for cross-DBMS schema import.
@@ -203,16 +180,11 @@ of the project's own is not touched.
 These databases have no type of their own for everything a schema file can say. The tables made of the exported file are
 the same as those in the database.
 
+- A column of the type `json` is exported as `text`.
 - A text of exactly 840 characters on SQL Server, or of exactly 3,000 bytes on Oracle, is exported as `text`. That is how
   the long texts of an index are made there. Give a column of your own another length.
 - A foreign key has no `onUpdate`, and on Oracle a second index on the same columns is missing: neither is created.
 - On Oracle, the ids that Exponential fills with a trigger and a sequence are exported without `autoincrement`.
-
-## Which connections use the drivers for Oracle and SQL Server
-
-Those of the Platform: the connections of `ibexa.repositories`, for the content and for the legacy search engine, and the
-one of the file cluster. Another connection of the project to such a database keeps the driver of Doctrine, and nothing
-changes for it.
 
 ## Oracle
 
@@ -225,31 +197,25 @@ The address names the service, not the SID:
 DATABASE_URL=oci8://user:password@host:1521/SERVICE
 ```
 
+The driver works on the connections of the Platform: those of `ibexa.repositories` and that of the file cluster. Another
+connection of the project to an Oracle database keeps the `oci8` driver of Doctrine.
+
 ### Not tested on Oracle yet
 
 - The Platform's core with its database drivers released.
 - Oracle 19c and 21c themselves. The tests run on the version before and on a newer one.
 - Autonomous Database, Real Application Clusters and Data Guard.
 
-### Empty texts
+### A text that is a number
 
-Oracle has no empty text, it saves one as `NULL`. The driver gives comparisons with a value the meaning they have on the
-other databases, and returns an empty text for a text column without a value. What remains different:
-
-- **`NULL` in a text column is returned as an empty text.** Code that asks for `null` (`=== null`, `??`) takes another
-  way than on other databases. Compare with an empty text as well.
-- **Two columns are compared as Oracle does it.** Rows without a text in both are neither equal nor different, in a
-  `JOIN` for example. Write `(a.x = b.x OR (a.x IS NULL AND b.x IS NULL))`.
-- **`NOT a = ?` without parentheses and comparisons in a `SET ... = CASE WHEN ...`** are not changed. Write `a <> ?` or
-  `NOT (a = ?)`.
-- **A text that is a number is compared as a number**, since Doctrine binds an id without a type as a text.
-  `code <> '5'` leaves out rows with an empty `code`. Add `OR code IS NULL` if they are wanted.
+Doctrine binds an id without a type as a text. The driver therefore compares a text that is a number as a number:
+`code <> '5'` leaves out rows with an empty `code`. Add `OR code IS NULL` if they are wanted.
 
 ### Dropping tables
 
 A table is dropped with `PURGE`, since its counter would live on in the recycle bin of Oracle. `FLASHBACK TABLE` cannot
-bring it back. As with Doctrine, Oracle refuses to drop a table while a foreign key points to it. Only the installer of
-the Platform, which replaces the tables of an earlier installation, uses
+bring it back. As with Doctrine, Oracle refuses to drop a table while a foreign key points to it. An
+installation that replaces the tables of an earlier one can use
 `OracleDbPlatform::getDropTableForReinstallationSQL()` with `CASCADE CONSTRAINTS PURGE`.
 
 `OracleCapabilities::getForeignKeyChecksSql(true)` switches on every foreign key of the user, also one that was switched
@@ -264,6 +230,8 @@ such a statement with an error.
 
 The driver for Microsoft SQL Server is **in preparation**: its own tests run on SQL Server 2022, the Platform as a whole
 is not released for it yet. It uses the PHP extension `sqlsrv` and Microsoft's ODBC driver.
+
+As on Oracle, it works on the connections of the Platform only. Another one keeps the `sqlsrv` driver of Doctrine.
 
 ### Not tested on SQL Server yet
 

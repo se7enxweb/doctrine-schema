@@ -10,16 +10,18 @@ namespace Ibexa\Tests\DoctrineSchema\Database\SqlServer;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\ConnectionLost;
+use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerConnection;
+use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerExceptionConverter;
 use Ibexa\Tests\DoctrineSchema\Database\Resilience\TestServer;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Microsoft's ODBC driver opens an idle connection again by itself when the server has ended it. Nothing of the
  * repository is switched on here.
- *
- * @covers \Ibexa\DoctrineSchema\Database\SqlServer\SqlServerConnection
- * @covers \Ibexa\DoctrineSchema\Database\SqlServer\SqlServerExceptionConverter
  */
+#[CoversClass(SqlServerConnection::class)]
+#[CoversClass(SqlServerExceptionConverter::class)]
 final class SqlServerLostConnectionTest extends TestCase
 {
     private TestServer $server;

@@ -30,11 +30,6 @@ final class SqlServerException extends AbstractException
         );
     }
 
-    public static function noIdentityValue(): self
-    {
-        return new self('The last INSERT gave no new id.');
-    }
-
     public static function openedByAnotherProcess(): self
     {
         return new self(

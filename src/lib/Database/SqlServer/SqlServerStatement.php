@@ -10,19 +10,16 @@ namespace Ibexa\DoctrineSchema\Database\SqlServer;
 
 use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\ParameterType;
-use Ibexa\DoctrineSchema\Database\Sql\BoundValuesTrait;
 
 /**
  * @internal
  */
 final class SqlServerStatement implements Statement
 {
-    use BoundValuesTrait;
-
     /** SQL Server takes 2,100 parameters, and the extension needs some of its own. */
     private const int MAX_PARAMETERS = 2000;
 
-    /** @var array<int|string, array{int|string|null, int}> */
+    /** @var array<int|string, array{mixed, ParameterType}> */
     private array $values = [];
 
     public function __construct(
@@ -30,13 +27,18 @@ final class SqlServerStatement implements Statement
         private readonly SqlServerSql $sql,
     ) {}
 
-    /**
-     * @param array<int|string, mixed>|null $params
-     */
-    public function execute($params = null): SqlServerResult
-    {
-        $this->setValuesOfExecution($params);
+    public function bindValue(
+        int|string $param,
+        mixed $value,
+        ParameterType $type
+    ): void {
+        $key = is_int($param) ? $param : ltrim($param, ':');
 
+        $this->values[$key] = [$this->normalizeValue($value, $type), $type];
+    }
+
+    public function execute(): SqlServerResult
+    {
         $insert = $this->sql->insert;
         $identity = $insert === null ? null : $this->connection->getIdentityColumn($insert->table);
         $position = $identity === null || $insert === null ? false : array_search($identity, $insert->columns, true);
@@ -64,16 +66,6 @@ final class SqlServerStatement implements Statement
         $this->connection->query(sprintf('SET IDENTITY_INSERT %s OFF', $insert->table));
 
         return $result;
-    }
-
-    private function setValue(
-        int|string $param,
-        mixed $value,
-        int $type
-    ): void {
-        $key = is_int($param) ? $param : ltrim($param, ':');
-
-        $this->values[$key] = [$this->normalizeValue($value, $type), $type];
     }
 
     /**
@@ -127,7 +119,7 @@ final class SqlServerStatement implements Statement
 
     private function createLiteral(
         int|string|null $value,
-        int $type
+        ParameterType $type
     ): string {
         return match (true) {
             $value === null => 'NULL',
@@ -140,7 +132,7 @@ final class SqlServerStatement implements Statement
 
     private function createParameter(
         int|string|null $value,
-        int $type
+        ParameterType $type
     ): mixed {
         return match ($type) {
             ParameterType::LARGE_OBJECT, ParameterType::BINARY => [
@@ -155,7 +147,7 @@ final class SqlServerStatement implements Statement
 
     private function normalizeValue(
         mixed $value,
-        int $type
+        ParameterType $type
     ): int|string|null {
         if ($value === null) {
             return null;

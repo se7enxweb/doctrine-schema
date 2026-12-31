@@ -9,7 +9,6 @@ declare(strict_types=1);
 namespace Ibexa\DoctrineSchema\Driver\Sqlite;
 
 use Closure;
-use Doctrine\DBAL\Driver\API\SQLite\ExceptionConverter;
 use Doctrine\DBAL\Driver\Connection as DriverConnection;
 use Doctrine\DBAL\Driver\Exception as DriverException;
 use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
@@ -25,8 +24,6 @@ use Ibexa\DoctrineSchema\Database\Sqlite\WriterGate;
 use PDO;
 use PDOException;
 
-use const PHP_VERSION_ID;
-
 /**
  * A SQLite connection for several processes that save at the same time.
  *
@@ -40,9 +37,6 @@ use const PHP_VERSION_ID;
  * Savepoints alone do not count: they are sent together with the BEGIN IMMEDIATE. So Doctrine's beginTransaction() never
  * fails, not even a nested one, which Doctrine would go on counting.
  *
- * PDO has no BEGIN IMMEDIATE, so BEGIN, COMMIT and ROLLBACK are sent as SQL. PDO before PHP 8.4 only knows the
- * transactions it began itself, and is therefore told of these: Doctrine Migrations asks PDO whether there is anything to
- * commit, and without a commit everything is lost when the connection closes.
  * Doctrine calls beginTransaction() for the outermost level only; the levels within are savepoints, which pass through.
  */
 final class Connection extends AbstractConnectionMiddleware
@@ -84,9 +78,6 @@ final class Connection extends AbstractConnectionMiddleware
 
     /** @var string[] the savepoints of that transaction, not sent yet either */
     private array $savepoints = [];
-
-    /** The savepoint that opened a transaction outside beginTransaction(), empty for a BEGIN sent as SQL. */
-    private ?string $openedBySql = null;
 
     /** Why the transaction is over although the caller has not rolled it back yet. */
     private ?string $aborted = null;
@@ -150,12 +141,12 @@ final class Connection extends AbstractConnectionMiddleware
         return $this->run(StatementKind::of($sql), fn (): Result => parent::query($sql), $sql);
     }
 
-    public function exec(string $sql): int
+    public function exec(string $sql): int|string
     {
-        return $this->run(StatementKind::of($sql), fn (): int => parent::exec($sql), $sql, 0);
+        return $this->run(StatementKind::of($sql), fn (): int|string => parent::exec($sql), $sql, 0);
     }
 
-    public function beginTransaction(): bool
+    public function beginTransaction(): void
     {
         if ($this->active) {
             throw self::failure('There is already an active transaction', 0);
@@ -165,28 +156,9 @@ final class Connection extends AbstractConnectionMiddleware
         $this->active = true;
         $this->pending = true;
         $this->savepoints = [];
-
-        return true;
     }
 
-    /**
-     * Doctrine 3 passes an exception of the commit on as it is; for a save, it should be the same kind as in a statement.
-     *
-     * @throws DriverException
-     */
-    public function commit(): bool
-    {
-        try {
-            return $this->doCommit();
-        } catch (DriverException $e) {
-            throw (new ExceptionConverter())->convert($e, null);
-        }
-    }
-
-    /**
-     * @throws DriverException
-     */
-    private function doCommit(): bool
+    public function commit(): void
     {
         if ($this->aborted !== null) {
             // Doctrine counts the transaction as over from here on, however the commit ends
@@ -203,7 +175,7 @@ final class Connection extends AbstractConnectionMiddleware
         if ($this->pending) {
             $this->active = $this->pending = false;
 
-            return true;
+            return;
         }
 
         try {
@@ -218,18 +190,15 @@ final class Connection extends AbstractConnectionMiddleware
         }
 
         $this->active = false;
-        $this->tellPdoOfTheEnd();
         $this->gate->release();
-
-        return true;
     }
 
-    public function rollBack(): bool
+    public function rollBack(): void
     {
         if ($this->aborted !== null) {
             $this->aborted = null;
 
-            return true;
+            return;
         }
 
         if (!$this->active) {
@@ -239,12 +208,10 @@ final class Connection extends AbstractConnectionMiddleware
         if ($this->pending) {
             $this->active = $this->pending = false;
 
-            return true;
+            return;
         }
 
         $this->end();
-
-        return true;
     }
 
     /**
@@ -304,62 +271,25 @@ final class Connection extends AbstractConnectionMiddleware
             $this->startPending();
         }
 
-        if ($kind === StatementKind::WRITE && !$this->isInTransaction()) {
+        if ($kind === StatementKind::WRITE && !$this->pdo->inTransaction()) {
             return $this->runSingleWrite($execute);
-        }
-
-        $opens = ($kind === StatementKind::BEGIN || $kind === StatementKind::SAVEPOINT) && !$this->isInTransaction();
-        if ($opens) {
-            $this->tellPdoOfTheStart();
         }
 
         try {
             $result = $execute();
         } catch (DriverException $e) {
             $this->noticeEndedTransaction($e);
-            if ($opens) {
-                $this->tellPdoOfTheEnd();
-            }
 
             throw $e;
         }
 
-        $this->noticeTransactionSql($kind, $sql);
-        if ($kind === StatementKind::END || $kind === StatementKind::RELEASE) {
-            $this->tellPdoOfTheEnd();
+        if ($kind === StatementKind::END) {
+            // ended by SQL, not by commit() or rollBack()
+            $this->active = false;
+            $this->gate->release();
         }
 
         return $result;
-    }
-
-    private function isInTransaction(): bool
-    {
-        return $this->active || $this->openedBySql !== null || $this->pdo->inTransaction();
-    }
-
-    /**
-     * Follows the transactions that are begun and ended by SQL, not by beginTransaction().
-     */
-    private function noticeTransactionSql(
-        string $kind,
-        string $sql
-    ): void {
-        if ($kind === StatementKind::BEGIN) {
-            $this->openedBySql = '';
-        } elseif ($kind === StatementKind::END) {
-            $this->openedBySql = null;
-            $this->active = false;
-            $this->gate->release();
-        } elseif ($kind === StatementKind::SAVEPOINT && !$this->isInTransaction()) {
-            $this->openedBySql = self::savepointName($sql);
-        } elseif ($kind === StatementKind::RELEASE && $this->openedBySql === self::savepointName($sql)) {
-            $this->openedBySql = null;
-        }
-    }
-
-    private static function savepointName(string $sql): string
-    {
-        return preg_match('/(\S+?)[\s;]*$/', $sql, $match) === 1 ? strtolower($match[1]) : '';
     }
 
     /**
@@ -389,6 +319,11 @@ final class Connection extends AbstractConnectionMiddleware
         return false;
     }
 
+    private static function savepointName(string $sql): string
+    {
+        return preg_match('/(\S+?)[\s;]*$/', $sql, $match) === 1 ? strtolower($match[1]) : '';
+    }
+
     /**
      * @throws DriverException
      */
@@ -403,7 +338,6 @@ final class Connection extends AbstractConnectionMiddleware
         } catch (DriverException $e) {
             // For Doctrine the transaction is open: what follows must not be written piece by piece
             $this->active = false;
-            $this->tellPdoOfTheEnd();
             $this->aborted = $e->getMessage();
             $this->gate->release();
 
@@ -413,7 +347,6 @@ final class Connection extends AbstractConnectionMiddleware
 
     private function start(): void
     {
-        $this->tellPdoOfTheStart();
         $wait = $this->settings->getTransactionWait();
         $deadline = microtime(true) + $wait;
         $this->queueUp($deadline, sprintf('the transaction could not start within %s s', $wait));
@@ -458,7 +391,6 @@ final class Connection extends AbstractConnectionMiddleware
                 throw $e;
             }
         } finally {
-            $this->tellPdoOfTheEnd();
             $this->gate->release();
         }
     }
@@ -603,71 +535,13 @@ final class Connection extends AbstractConnectionMiddleware
      */
     private function noticeEndedTransaction(DriverException $e): void
     {
-        if (!$this->active || $this->isTransactionOpen()) {
+        if (!$this->active || $this->pdo->inTransaction()) {
             return;
         }
 
         $this->active = false;
         $this->aborted = $e->getMessage();
-        $this->tellPdoOfTheEnd();
         $this->gate->release();
-    }
-
-    private function isTransactionOpen(): bool
-    {
-        if (PHP_VERSION_ID >= 80400) {
-            return $this->pdo->inTransaction();
-        }
-
-        // Older versions of PDO do not ask SQLite; a second BEGIN is refused within a transaction and changes nothing
-        try {
-            $this->pdo->exec('BEGIN');
-        } catch (PDOException $e) {
-            return true;
-        }
-
-        $this->pdo->exec('ROLLBACK');
-
-        return false;
-    }
-
-    /**
-     * PDO before PHP 8.4 notices only its own BEGIN. SQL that PDO does not notice ends the transaction of that BEGIN at
-     * once, so the BEGIN IMMEDIATE can follow. This plain BEGIN has not locked anything.
-     *
-     * @throws DriverException
-     */
-    private function tellPdoOfTheStart(): void
-    {
-        if (PHP_VERSION_ID >= 80400 || $this->pdo->inTransaction()) {
-            return;
-        }
-
-        try {
-            $this->pdo->beginTransaction();
-            $this->pdo->exec('COMMIT');
-        } catch (PDOException $e) {
-            throw Exception::new($e);
-        }
-    }
-
-    /**
-     * The counterpart: PDO notices only its own COMMIT, and SQLite takes that in a transaction only.
-     */
-    private function tellPdoOfTheEnd(): void
-    {
-        if (PHP_VERSION_ID >= 80400 || !$this->pdo->inTransaction()) {
-            return;
-        }
-
-        try {
-            $this->pdo->exec('BEGIN');
-        } catch (PDOException $e) {
-            // SQLite still has a transaction open, so PDO is right
-            return;
-        }
-
-        $this->pdo->commit();
     }
 
     /**

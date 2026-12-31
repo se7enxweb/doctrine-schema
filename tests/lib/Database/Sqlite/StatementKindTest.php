@@ -9,13 +9,12 @@ declare(strict_types=1);
 namespace Ibexa\Tests\DoctrineSchema\Database\Sqlite;
 
 use Ibexa\DoctrineSchema\Database\Sqlite\StatementKind;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class StatementKindTest extends TestCase
 {
-    /**
-     * @dataProvider provideStatements
-     */
+    #[DataProvider('provideStatements')]
     public function testKind(
         string $sql,
         string $expected

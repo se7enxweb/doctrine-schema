@@ -56,7 +56,6 @@ final class PostgreSqlCapabilities extends AbstractDatabaseCapabilities
 
     public function resetIdCounters(Connection $connection): void
     {
-        $platform = $connection->getDatabasePlatform();
         $sequences = $connection->fetchAllAssociative(
             "SELECT seq.relname AS sequence_name, tab.relname AS table_name, attr.attname AS column_name
                FROM pg_class seq
@@ -71,8 +70,8 @@ final class PostgreSqlCapabilities extends AbstractDatabaseCapabilities
             $connection->executeStatement(sprintf(
                 'SELECT setval(%s, COALESCE((SELECT MAX(%s) FROM %s), 0) + 1, false)',
                 $connection->quote((string) $sequence['sequence_name']),
-                $platform->quoteSingleIdentifier((string) $sequence['column_name']),
-                $platform->quoteSingleIdentifier((string) $sequence['table_name'])
+                $connection->quoteSingleIdentifier((string) $sequence['column_name']),
+                $connection->quoteSingleIdentifier((string) $sequence['table_name'])
             ));
         }
     }

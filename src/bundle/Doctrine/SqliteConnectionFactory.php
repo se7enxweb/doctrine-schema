@@ -9,7 +9,6 @@ declare(strict_types=1);
 namespace Ibexa\Bundle\DoctrineSchema\Doctrine;
 
 use Doctrine\Bundle\DoctrineBundle\ConnectionFactory;
-use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Ibexa\DoctrineSchema\Database\Sqlite\LockFiles;
@@ -41,10 +40,9 @@ final readonly class SqliteConnectionFactory
         #[SensitiveParameter]
         array $params,
         ?Configuration $config = null,
-        ?EventManager $eventManager = null,
         array $mappingTypes = []
     ): Connection {
-        $connection = $this->innerFactory->createConnection($params, $config, $eventManager, $mappingTypes);
+        $connection = $this->innerFactory->createConnection($params, $config, $mappingTypes);
         if (!$this->settings->isEnabled() || !$this->isPlainSqliteFile($connection)) {
             return $connection;
         }
@@ -57,7 +55,7 @@ final readonly class SqliteConnectionFactory
 
         // never another class: a lazy service (a native proxy) accepts only the one it was declared with
         $class = $connection::class;
-        $connection = new $class($connection->getParams(), $driver, $configuration, $eventManager);
+        $connection = new $class($connection->getParams(), $driver, $configuration);
         foreach ($mappingTypes as $databaseType => $doctrineType) {
             $connection->getDatabasePlatform()->registerDoctrineTypeMapping($databaseType, $doctrineType);
         }

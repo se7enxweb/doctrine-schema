@@ -11,20 +11,22 @@ namespace Ibexa\Tests\DoctrineSchema\Database\SqlServer;
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
+use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerConnection;
+use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerDriver;
 use Ibexa\Tests\DoctrineSchema\Database\Resilience\TestServer;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 
 /**
  * A new connection has nothing of an earlier one, with and without connection pooling. Pooling is a setting of the
  * machine, so the tests run twice; SQLSERVER_POOLING=on or off says which of the two it has to be.
- *
- * @covers \Ibexa\DoctrineSchema\Database\SqlServer\SqlServerDriver
- * @covers \Ibexa\DoctrineSchema\Database\SqlServer\SqlServerConnection
- *
- * @requires extension pcntl
- * @requires extension posix
  */
+#[CoversClass(SqlServerDriver::class)]
+#[CoversClass(SqlServerConnection::class)]
+#[RequiresPhpExtension('pcntl')]
+#[RequiresPhpExtension('posix')]
 final class SqlServerConnectionStartTest extends TestCase
 {
     public const string STATE_SQL = <<<'SQL'

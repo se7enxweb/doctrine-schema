@@ -11,18 +11,19 @@ namespace Ibexa\Tests\DoctrineSchema\Database\Capabilities;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\DB2Platform;
-use Doctrine\DBAL\Platforms\MariaDb1010Platform;
+use Doctrine\DBAL\Platforms\MariaDB1010Platform;
 use Doctrine\DBAL\Platforms\MariaDBPlatform;
 use Doctrine\DBAL\Platforms\MySQL80Platform;
 use Doctrine\DBAL\Platforms\MySQL84Platform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
-use Doctrine\DBAL\Platforms\SqlitePlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\DatabaseCapabilitiesResolver;
 use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformResolver;
 use Ibexa\Contracts\DoctrineSchema\Exception\UnsupportedDatabaseException;
 use Ibexa\DoctrineSchema\Database\DbPlatform\PostgreSqlDbPlatform;
 use Ibexa\DoctrineSchema\Database\DbPlatform\SqliteDbPlatform;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -41,16 +42,14 @@ final class FormerDecisionsTest extends TestCase
         yield 'MySQL 8.0' => [new MySQL80Platform()];
         yield 'MySQL 8.4' => [new MySQL84Platform()];
         yield 'MariaDB' => [new MariaDBPlatform()];
-        yield 'MariaDB 10.10' => [new MariaDb1010Platform()];
+        yield 'MariaDB 10.10' => [new MariaDB1010Platform()];
         yield 'PostgreSQL' => [new PostgreSQLPlatform()];
         yield 'PostgreSQL of this package' => [new PostgreSqlDbPlatform()];
-        yield 'SQLite' => [new SqlitePlatform()];
+        yield 'SQLite' => [new SQLitePlatform()];
         yield 'SQLite of this package' => [new SqliteDbPlatform()];
     }
 
-    /**
-     * @dataProvider providePlatforms
-     */
+    #[DataProvider('providePlatforms')]
     public function testSameAnswersAsBefore(AbstractPlatform $platform): void
     {
         $capabilities = DatabaseCapabilitiesResolver::resolve($platform);
@@ -58,13 +57,13 @@ final class FormerDecisionsTest extends TestCase
         self::assertSame(DatabasePlatformResolver::resolveName($platform), $capabilities->getName());
 
         // Content\Gateway\DoctrineDatabase::getLastVersionNumberForUpdate()
-        self::assertSame(!$platform instanceof SqlitePlatform, $capabilities->supportsRowLock());
+        self::assertSame(!$platform instanceof SQLitePlatform, $capabilities->supportsRowLock());
 
         // ReindexCommand::getAutoProcessCount()
-        self::assertSame(!$platform instanceof SqlitePlatform, $capabilities->supportsParallelWriters());
+        self::assertSame(!$platform instanceof SQLitePlatform, $capabilities->supportsParallelWriters());
 
         // InstallPlatformCommand::checkCreateDatabase()
-        self::assertSame(!$platform instanceof SqlitePlatform, $capabilities->supportsCreateDatabase());
+        self::assertSame(!$platform instanceof SQLitePlatform, $capabilities->supportsCreateDatabase());
 
         // UrlAlias\Gateway\DoctrineDatabase::getNextId()
         self::assertSame(
@@ -110,9 +109,7 @@ final class FormerDecisionsTest extends TestCase
         DatabaseCapabilitiesResolver::resolve(new DB2Platform());
     }
 
-    /**
-     * @dataProvider providePlatforms
-     */
+    #[DataProvider('providePlatforms')]
     public function testTheQuotesAreThoseOfDoctrine(AbstractPlatform $platform): void
     {
         $rules = DatabaseCapabilitiesResolver::resolve($platform)->getSqlLexicalRules();
@@ -160,7 +157,7 @@ final class FormerDecisionsTest extends TestCase
         $statements = [];
         if ($platform instanceof AbstractMySQLPlatform) {
             $statements[] = 'SET FOREIGN_KEY_CHECKS = 0';
-        } elseif ($platform instanceof SqlitePlatform) {
+        } elseif ($platform instanceof SQLitePlatform) {
             $statements[] = 'PRAGMA foreign_keys = OFF';
         }
 

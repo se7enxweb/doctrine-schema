@@ -73,6 +73,11 @@ final class SqlServerResult implements Result
         return count($this->names);
     }
 
+    public function getColumnName(int $index): string
+    {
+        return $this->names[$index];
+    }
+
     public function free(): void
     {
         $this->rows = [];

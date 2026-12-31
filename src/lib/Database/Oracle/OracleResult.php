@@ -102,6 +102,11 @@ final class OracleResult implements Result
         return oci_num_fields($this->statement);
     }
 
+    public function getColumnName(int $index): string
+    {
+        return $this->readColumns()[$index];
+    }
+
     public function free(): void
     {
         oci_cancel($this->statement);

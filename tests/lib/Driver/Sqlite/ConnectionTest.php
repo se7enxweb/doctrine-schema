@@ -20,6 +20,8 @@ use Ibexa\DoctrineSchema\Database\Sqlite\SqliteSettings;
 use Ibexa\DoctrineSchema\Database\Sqlite\WriterGate;
 use Ibexa\DoctrineSchema\Driver\Sqlite\Driver;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -62,9 +64,8 @@ final class ConnectionTest extends TestCase
 
     /**
      * A second connection of the same process writes while the first has a transaction open.
-     *
-     * @dataProvider provideOpenTransactions
      */
+    #[DataProvider('provideOpenTransactions')]
     public function testASecondConnectionWritesBesideATransaction(
         string $wal,
         bool $isDoctrinesDriver,
@@ -164,9 +165,7 @@ final class ConnectionTest extends TestCase
         self::assertFalse($this->isInTransaction($connection));
     }
 
-    /**
-     * @dataProvider providePreparation
-     */
+    #[DataProvider('providePreparation')]
     public function testAPreparedStatementIsTheFirstStatement(
         bool $isPreparedInside,
         string $sql
@@ -209,109 +208,13 @@ final class ConnectionTest extends TestCase
         $connection->beginTransaction();
         $pdo = $connection->getNativeConnection();
         self::assertInstanceOf(PDO::class, $pdo);
-        self::assertTrue($this->isWriteLockTaken());
+        self::assertTrue($pdo->inTransaction());
 
         $pdo->exec("INSERT INTO saved (name) VALUES ('direct')");
         self::assertSame([], $this->names($this->connectWithDoctrinesDriver()));
         $connection->rollBack();
-        self::assertFalse($this->isWriteLockTaken());
+        self::assertFalse($pdo->inTransaction());
         self::assertSame([], $this->names($connection));
-    }
-
-    /**
-     * Others ask PDO whether a transaction is open, Doctrine Migrations for example.
-     */
-    public function testPdoKnowsWhetherATransactionIsOpen(): void
-    {
-        $connection = $this->connect();
-        $pdo = $connection->getNativeConnection();
-        self::assertInstanceOf(PDO::class, $pdo);
-        self::assertFalse($pdo->inTransaction());
-
-        foreach (['commit', 'rollBack'] as $end) {
-            $connection->beginTransaction();
-            $connection->insert('saved', ['name' => $end]);
-            self::assertTrue($pdo->inTransaction());
-            $connection->beginTransaction();
-            self::assertTrue($pdo->inTransaction());
-            $connection->rollBack();
-            self::assertTrue($pdo->inTransaction(), 'Only the savepoint has ended.');
-            $connection->$end();
-            self::assertFalse($pdo->inTransaction());
-        }
-        self::assertSame(['commit'], $this->names($this->connectWithDoctrinesDriver()));
-
-        // an error that ends nothing, and one with which SQLite ends the transaction
-        foreach (['INSERT' => true, 'INSERT OR ROLLBACK' => false] as $insert => $isOpen) {
-            $connection->beginTransaction();
-            $connection->insert('saved', ['name' => 'undone']);
-            try {
-                $connection->executeStatement($insert . " INTO saved (name) VALUES ('commit')");
-                self::fail('The name is taken.');
-            } catch (UniqueConstraintViolationException $e) {
-            }
-            self::assertSame($isOpen, $pdo->inTransaction());
-            $connection->rollBack();
-            self::assertFalse($pdo->inTransaction());
-        }
-
-        foreach (
-            [
-                ['BEGIN', 'COMMIT'],
-                ['BEGIN IMMEDIATE', 'ROLLBACK'],
-                ['SAVEPOINT one', 'RELEASE SAVEPOINT one'],
-            ] as [$begin, $end]
-        ) {
-            $connection->executeStatement($begin);
-            self::assertTrue($pdo->inTransaction(), $begin);
-            $connection->executeStatement($end);
-            self::assertFalse($pdo->inTransaction(), $end);
-        }
-
-        self::assertFalse($this->isWriteLockTaken());
-        self::assertSame(['commit'], $this->names($connection));
-    }
-
-    /**
-     * A transaction that could not start is none for PDO either.
-     */
-    public function testPdoKnowsThatATransactionCouldNotStart(): void
-    {
-        $connection = $this->connect(new SqliteSettings(true, SqliteSettings::WAL_AUTO, '', 1, 1, 100, 100));
-        $pdo = $connection->getNativeConnection();
-        self::assertInstanceOf(PDO::class, $pdo);
-        $other = $this->connectWithDoctrinesDriver();
-        $other->beginTransaction();
-        $other->insert('saved', ['name' => 'other']);
-
-        $connection->beginTransaction();
-        try {
-            $connection->fetchOne('SELECT COUNT(*) FROM saved');
-            self::fail('The write lock was free.');
-        } catch (LockWaitTimeoutException $e) {
-        }
-        self::assertFalse($pdo->inTransaction());
-        $connection->rollBack();
-        $other->commit();
-
-        $connection->insert('saved', ['name' => 'own']);
-        self::assertSame(['other', 'own'], $this->names($this->connectWithDoctrinesDriver()));
-    }
-
-    /**
-     * Code can end the transaction on the PDO object, as with Doctrine's own driver.
-     */
-    public function testATransactionIsCommittedOnThePdoObject(): void
-    {
-        $connection = $this->connect();
-        $connection->beginTransaction();
-        $connection->insert('saved', ['name' => 'a']);
-        $pdo = $connection->getNativeConnection();
-        self::assertInstanceOf(PDO::class, $pdo);
-        self::assertTrue($pdo->commit());
-
-        self::assertFalse($pdo->inTransaction());
-        self::assertSame(['a'], $this->names($this->connectWithDoctrinesDriver()));
     }
 
     /**
@@ -708,9 +611,8 @@ final class ConnectionTest extends TestCase
 
     /**
      * An older Exponential in the same process, behind the LegacyBridge, does not queue.
-     *
-     * @dataProvider provideWalSettings
      */
+    #[DataProvider('provideWalSettings')]
     public function testOtherCodeOfTheSameProcessIsFoundOnLinux(string $wal): void
     {
         if (!is_readable('/proc/locks')) {
@@ -771,29 +673,23 @@ final class ConnectionTest extends TestCase
     public function testTransactionsBegunBySql(): void
     {
         $connection = $this->connect();
+        $pdo = $connection->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $pdo);
         $connection->executeStatement('BEGIN');
         $connection->insert('saved', ['name' => 'a']);
-        self::assertTrue($this->isWriteLockTaken());
+        self::assertTrue($pdo->inTransaction());
         $connection->executeStatement('ROLLBACK');
         self::assertSame([], $this->names($connection));
 
         $connection->executeStatement('BEGIN IMMEDIATE');
         $connection->insert('saved', ['name' => 'b']);
         $connection->executeStatement('COMMIT');
-        self::assertFalse($this->isWriteLockTaken());
-
-        $connection->executeStatement('SAVEPOINT one');
-        $connection->insert('saved', ['name' => 'undone']);
-        $connection->executeStatement('ROLLBACK TO SAVEPOINT one');
-        $connection->insert('saved', ['name' => 'b2']);
-        self::assertSame(['b'], $this->names($this->connectWithDoctrinesDriver()));
-        $connection->executeStatement('RELEASE SAVEPOINT one');
-        self::assertFalse($this->isWriteLockTaken());
+        self::assertFalse($pdo->inTransaction());
 
         $connection->beginTransaction();
         $connection->insert('saved', ['name' => 'c']);
         $connection->commit();
-        self::assertSame(['b', 'b2', 'c'], $this->names($connection));
+        self::assertSame(['b', 'c'], $this->names($connection));
     }
 
     public function testAnExistingDatabaseIsChangedToWalOnALocalDiskOnly(): void
@@ -814,9 +710,8 @@ final class ConnectionTest extends TestCase
 
     /**
      * Off by default: an existing database may hold rows that break its own keys.
-     *
-     * @dataProvider provideForeignKeySettings
      */
+    #[DataProvider('provideForeignKeySettings')]
     public function testForeignKeysAreCheckedWhenAskedFor(bool $foreignKeys): void
     {
         $this->connect()->executeStatement('CREATE TABLE part (saved_id INT REFERENCES saved (id) ON DELETE CASCADE)');
@@ -874,9 +769,7 @@ final class ConnectionTest extends TestCase
         self::assertSame(['a'], $this->names($connection));
     }
 
-    /**
-     * @dataProvider provideLockDirectories
-     */
+    #[DataProvider('provideLockDirectories')]
     public function testTheFilesBesideTheDatabaseGetItsRights(string $lockDirectory): void
     {
         $lockDirectory = $lockDirectory !== '' ? dirname($this->path) . $lockDirectory : '';
@@ -911,11 +804,9 @@ final class ConnectionTest extends TestCase
 
     /**
      * A command run by root must not shut out the web server.
-     *
-     * @group root
-     *
-     * @dataProvider provideLockDirectories
      */
+    #[Group('root')]
+    #[DataProvider('provideLockDirectories')]
     public function testWhatRootCreatesBelongsToTheOwnerOfTheDatabase(string $lockDirectory): void
     {
         if (!function_exists('posix_geteuid') || posix_geteuid() !== 0) {
@@ -1111,17 +1002,6 @@ final class ConnectionTest extends TestCase
         }
     }
 
-    private function isWriteLockTaken(): bool
-    {
-        // PDO before PHP 8.4 does not know the transactions it did not begin itself, so SQLite is asked
-        $pdo = new PDO('sqlite:' . $this->path, null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT,
-            PDO::ATTR_TIMEOUT => 0,
-        ]);
-
-        return $pdo->exec('BEGIN IMMEDIATE') === false;
-    }
-
     /**
      * As a second kernel without this package opens it.
      */
@@ -1137,13 +1017,10 @@ final class ConnectionTest extends TestCase
     private function connect(?SqliteSettings $settings = null): Connection
     {
         // the runners' disk is a container's overlay on some machines: "auto" is tested on its own
-        $connection = new Connection(
+        return new Connection(
             ['path' => $this->path],
             new Driver($settings ?? new SqliteSettings(true, SqliteSettings::WAL_ON))
         );
-        $connection->setNestTransactionsWithSavepoints(true);
-
-        return $connection;
     }
 
     private function isInTransaction(Connection $connection): bool

@@ -10,7 +10,7 @@ namespace Ibexa\DoctrineSchema\Database\Resilience;
 
 use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
-use Ibexa\DoctrineSchema\Database\Sql\BoundValuesTrait;
+use Doctrine\DBAL\ParameterType;
 
 /**
  * Keeps the values bound to it, to be able to run on a new connection.
@@ -19,9 +19,7 @@ use Ibexa\DoctrineSchema\Database\Sql\BoundValuesTrait;
  */
 final class ResilientStatement implements Statement
 {
-    use BoundValuesTrait;
-
-    /** @var array<int|string, array{mixed, int}> */
+    /** @var array<int|string, array{mixed, ParameterType}> */
     private array $values = [];
 
     private int $generation;
@@ -34,13 +32,17 @@ final class ResilientStatement implements Statement
         $this->generation = $connection->getGeneration();
     }
 
-    /**
-     * @param array<int|string, mixed>|null $params
-     */
-    public function execute($params = null): Result
-    {
-        $this->setValuesOfExecution($params);
+    public function bindValue(
+        int|string $param,
+        mixed $value,
+        ParameterType $type
+    ): void {
+        $this->values[$param] = [$value, $type];
+        $this->statement->bindValue($param, $value, $type);
+    }
 
+    public function execute(): Result
+    {
         return $this->connection->run($this->sql, function (): Result {
             if ($this->generation !== $this->connection->getGeneration()) {
                 $this->statement = $this->connection->prepareAgain($this->sql);
@@ -55,14 +57,5 @@ final class ResilientStatement implements Statement
 
             return $this->statement->execute();
         });
-    }
-
-    private function setValue(
-        int|string $param,
-        mixed $value,
-        int $type
-    ): void {
-        $this->values[$param] = [$value, $type];
-        $this->statement->bindValue($param, $value, $type);
     }
 }

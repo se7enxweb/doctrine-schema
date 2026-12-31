@@ -9,16 +9,14 @@ declare(strict_types=1);
 namespace Ibexa\DoctrineSchema\Database\Oracle;
 
 use Closure;
-use Doctrine\DBAL\Driver\API\OCI\ExceptionConverter;
-use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
-use Doctrine\DBAL\Exception\DriverException;
-use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Driver\Connection;
+use Doctrine\DBAL\Driver\Exception\NoIdentityValue;
 use Throwable;
 
 /**
  * @internal
  */
-final class OracleConnection implements ServerInfoAwareConnection
+final class OracleConnection implements Connection
 {
     private const int ERROR_SEQUENCE_NOT_USED = 8002;
 
@@ -100,7 +98,7 @@ final class OracleConnection implements ServerInfoAwareConnection
             $this->beginTransaction();
             try {
                 $result = $statements();
-                $this->doCommit();
+                $this->commit();
 
                 return $result;
             } catch (Throwable $e) {
@@ -125,15 +123,9 @@ final class OracleConnection implements ServerInfoAwareConnection
         return $this->prepare($sql)->execute();
     }
 
-    /**
-     * @param mixed $value
-     * @param int $type
-     */
-    public function quote(
-        $value,
-        $type = ParameterType::STRING
-    ): string {
-        return "'" . str_replace("'", "''", (string)$value) . "'";
+    public function quote(string $value): string
+    {
+        return "'" . str_replace("'", "''", $value) . "'";
     }
 
     public function exec(string $sql): int
@@ -143,14 +135,12 @@ final class OracleConnection implements ServerInfoAwareConnection
 
     /**
      * The id the last INSERT got from its table's sequence, whoever created the table and whatever the sequence is called.
-     *
-     * @param string|null $name the sequence of another database, unknown here
      */
-    public function lastInsertId($name = null): int
+    public function lastInsertId(): int
     {
         $table = $this->lastInsertTable;
         if ($table === null) {
-            throw OracleException::noIdentityValue();
+            throw NoIdentityValue::new();
         }
 
         $isKnown = isset($this->sequences[$table]);
@@ -171,13 +161,13 @@ final class OracleConnection implements ServerInfoAwareConnection
     private function getCurrentValue(?string $sequence): int
     {
         if ($sequence === null) {
-            throw OracleException::noIdentityValue();
+            throw NoIdentityValue::new();
         }
 
         try {
             return (int)$this->query(sprintf('SELECT "%s".CURRVAL FROM DUAL', $sequence))->fetchOne();
         } catch (OracleException $e) {
-            throw $e->getCode() === self::ERROR_SEQUENCE_NOT_USED ? OracleException::noIdentityValue($e) : $e;
+            throw $e->getCode() === self::ERROR_SEQUENCE_NOT_USED ? NoIdentityValue::new($e) : $e;
         }
     }
 
@@ -191,48 +181,28 @@ final class OracleConnection implements ServerInfoAwareConnection
         return $this->isInTransaction ? OCI_NO_AUTO_COMMIT : OCI_COMMIT_ON_SUCCESS;
     }
 
-    public function beginTransaction(): bool
+    public function beginTransaction(): void
     {
         $this->isInTransaction = true;
-
-        return true;
     }
 
-    /**
-     * Doctrine DBAL 3 passes an exception of the commit on as it is. It should be of the same kind as in a statement.
-     *
-     * @throws DriverException
-     */
-    public function commit(): bool
-    {
-        try {
-            return $this->doCommit();
-        } catch (OracleException $exception) {
-            throw (new OracleExceptionConverter(new ExceptionConverter()))->convert($exception, null);
-        }
-    }
-
-    private function doCommit(): bool
+    public function commit(): void
     {
         try {
             if (!@oci_commit($this->connection)) {
                 throw OracleException::fromResource($this->connection);
             }
-
-            return true;
         } finally {
             $this->isInTransaction = false;
         }
     }
 
-    public function rollBack(): bool
+    public function rollBack(): void
     {
         try {
             if (!@oci_rollback($this->connection)) {
                 throw OracleException::fromResource($this->connection);
             }
-
-            return true;
         } finally {
             $this->isInTransaction = false;
         }

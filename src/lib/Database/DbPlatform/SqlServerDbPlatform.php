@@ -8,7 +8,6 @@ declare(strict_types=1);
 
 namespace Ibexa\DoctrineSchema\Database\DbPlatform;
 
-use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLServerPlatform;
@@ -47,11 +46,6 @@ final class SqlServerDbPlatform extends SQLServerPlatform implements DbPlatformI
         $dbalConfiguration->setMiddlewares([new SqlServerMiddleware(), ...$dbalConfiguration->getMiddlewares()]);
     }
 
-    public function addEventSubscribers(EventManager $eventManager): void
-    {
-        // nothing to listen to
-    }
-
     public function getClobTypeDeclarationSQL(array $column): string
     {
         return 'NVARCHAR(MAX)';
@@ -74,15 +68,11 @@ final class SqlServerDbPlatform extends SQLServerPlatform implements DbPlatformI
 
     /**
      * FETCH takes no 0. Every other database answers LIMIT 0 with no row.
-     *
-     * @param string $query
-     * @param int|null $limit
-     * @param int $offset
      */
     protected function doModifyLimitQuery(
-        $query,
-        $limit,
-        $offset
+        string $query,
+        ?int $limit,
+        int $offset
     ): string {
         return $limit === 0
             ? parent::doModifyLimitQuery($query, 1, PHP_INT_MAX)
@@ -90,14 +80,10 @@ final class SqlServerDbPlatform extends SQLServerPlatform implements DbPlatformI
     }
 
     /**
-     * @param string $name
-     * @param array<string, array<string, mixed>> $columns
-     * @param array<string, mixed> $options
-     *
      * @return list<string>
      */
     protected function _getCreateTableSQL(
-        $name,
+        string $name,
         array $columns,
         array $options = []
     ): array {
@@ -110,7 +96,7 @@ final class SqlServerDbPlatform extends SQLServerPlatform implements DbPlatformI
         foreach ($columns as $key => $column) {
             if (
                 isset($indexedColumns[$this->normalizeName($column['name'])])
-                && ($column['type'] ?? null) instanceof TextType
+                && $this->getColumnTypeOrNull($column) instanceof TextType
                 && !isset($column['columnDefinition'])
             ) {
                 $columns[$key]['columnDefinition'] = self::INDEXED_TEXT_TYPE

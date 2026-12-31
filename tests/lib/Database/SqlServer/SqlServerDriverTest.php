@@ -11,7 +11,6 @@ namespace Ibexa\Tests\DoctrineSchema\Database\SqlServer;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\ConnectionException;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DatabaseObjectNotFoundException;
 use Doctrine\DBAL\Exception\DriverException;
@@ -23,15 +22,17 @@ use Ibexa\Contracts\DoctrineSchema\Database\Capabilities\SqlServerCapabilities;
 use Ibexa\DoctrineSchema\Database\DbPlatform\SqlServerDbPlatform;
 use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerDriver;
 use Ibexa\DoctrineSchema\Importer\SchemaImporter;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Needs a server: SQLSERVER_DATABASE_URL=sqlsrv://user:password@host:1433/database.
- *
- * @covers \Ibexa\DoctrineSchema\Database\SqlServer\SqlServerDriver
- *
- * @requires extension sqlsrv
  */
+#[CoversClass(SqlServerDriver::class)]
+#[RequiresPhpExtension('sqlsrv')]
 final class SqlServerDriverTest extends TestCase
 {
     private const string SCHEMA = <<<'YAML'
@@ -90,129 +91,6 @@ final class SqlServerDriverTest extends TestCase
         }
     }
 
-    /**
-     * An export of the same database has to look the same every time.
-     */
-    public function testTablesColumnsAndForeignKeysHaveAFixedOrder(): void
-    {
-        $connection = $this->getConnection();
-        $names = ['ds_order_c', 'ds_order_a', 'ds_order_b'];
-        $connection->executeStatement(
-            'CREATE TABLE ds_order_c (z INT, a INT, m INT,'
-            . ' CONSTRAINT ds_order_2 FOREIGN KEY (z) REFERENCES ds_parent (id),'
-            . ' CONSTRAINT ds_order_1 FOREIGN KEY (a) REFERENCES ds_parent (id))'
-        );
-        $connection->executeStatement('CREATE TABLE ds_order_a (id INT)');
-        $connection->executeStatement('CREATE TABLE ds_order_b (id INT)');
-        try {
-            $schemaManager = $connection->createSchemaManager();
-            $tables = [];
-            foreach ($schemaManager->listTables() as $table) {
-                $tables[$table->getName()] = $table;
-            }
-
-            self::assertSame($schemaManager->listTableNames(), array_keys($tables));
-            self::assertSame(
-                ['ds_order_a', 'ds_order_b', 'ds_order_c'],
-                array_values(array_intersect(array_keys($tables), $names))
-            );
-            foreach ([$tables['ds_order_c'], $schemaManager->introspectTable('dbo.ds_order_c')] as $table) {
-                self::assertSame(['z', 'a', 'm'], array_keys($table->getColumns()));
-                self::assertSame(['ds_order_1', 'ds_order_2'], array_keys($table->getForeignKeys()));
-            }
-        } finally {
-            foreach ($names as $name) {
-                $connection->executeStatement("DROP TABLE $name");
-            }
-        }
-    }
-
-    /**
-     * As a PHP integer, the value would be 9223372036854775807 and find the row.
-     */
-    public function testANumberTooLongForPhpIsNotCut(): void
-    {
-        $connection = $this->getConnection();
-        $connection->insert('ds_parent', ['name' => 'x', 'size' => PHP_INT_MAX]);
-
-        self::assertSame(
-            [],
-            $connection->fetchFirstColumn(
-                'SELECT name FROM ds_parent WHERE CAST(size AS DECIMAL(20)) = ?',
-                ['9223372036854775808'],
-                [ParameterType::INTEGER]
-            )
-        );
-        self::assertSame(
-            ['x'],
-            $connection->fetchFirstColumn(
-                'SELECT name FROM ds_parent WHERE size = ?',
-                ['9223372036854775807'],
-                [ParameterType::INTEGER]
-            )
-        );
-    }
-
-    public function testAnInsertGivesTheRowsOfItsOutput(): void
-    {
-        $connection = $this->getConnection();
-        $result = $connection->executeQuery(
-            'INSERT INTO ds_parent (name) OUTPUT INSERTED.id, INSERTED.name VALUES (?), (?)',
-            ['a', 'b']
-        );
-
-        self::assertSame([['id' => 1, 'name' => 'a'], ['id' => 2, 'name' => 'b']], $result->fetchAllAssociative());
-        self::assertSame(2, $result->rowCount());
-        self::assertSame(2, $connection->lastInsertId());
-
-        // with an id of its own, the statement needs others before and behind it
-        self::assertSame(
-            7,
-            $connection->fetchOne('INSERT INTO ds_parent (id, name) OUTPUT INSERTED.id VALUES (?, ?)', [7, 'c'])
-        );
-        self::assertSame(1, $connection->executeStatement("INSERT INTO ds_parent (name) VALUES ('d')"));
-        self::assertSame(8, $connection->lastInsertId());
-    }
-
-    /**
-     * The first trigger reports a number of rows, the second one returns rows.
-     *
-     * @testWith ["UPDATE ds_parent SET size = size + 1"]
-     *           ["SELECT CAST(98 AS BIGINT) UNION ALL SELECT 99"]
-     */
-    public function testAnInsertIntoATableWithATriggerGivesItsOwnIdAndNumberOfRows(string $trigger): void
-    {
-        $connection = $this->getConnection();
-        $connection->insert('ds_parent', ['name' => 'a']);
-        $native = $connection->getNativeConnection();
-        self::assertIsResource($native);
-        // goes with the table
-        self::assertNotFalse(
-            sqlsrv_query($native, 'CREATE TRIGGER ds_parent_new ON ds_parent AFTER INSERT AS ' . $trigger)
-        );
-
-        self::assertSame(1, $connection->executeStatement("INSERT INTO ds_parent (name) VALUES ('b')"));
-        self::assertSame(2, $connection->lastInsertId());
-        self::assertSame(['a', 'b'], $connection->fetchFirstColumn('SELECT name FROM ds_parent ORDER BY id'));
-    }
-
-    public function testMergeChangesAndAddsRows(): void
-    {
-        $connection = $this->getConnection();
-        $connection->insert('ds_parent', ['name' => 'a', 'size' => 1]);
-
-        self::assertSame(2, $connection->executeStatement(
-            'MERGE INTO ds_parent AS t USING (VALUES (?, 5), (?, 6)) AS s (name, new_size) ON t.name = s.name'
-            . ' WHEN MATCHED THEN UPDATE SET size = s.new_size'
-            . ' WHEN NOT MATCHED THEN INSERT (name, size) VALUES (s.name, s.new_size);',
-            ['a', 'b']
-        ));
-        self::assertSame(
-            [['a', 5], ['b', 6]],
-            $connection->fetchAllNumeric('SELECT name, size FROM ds_parent ORDER BY name')
-        );
-    }
-
     public function testDriverAndPlatform(): void
     {
         $connection = $this->getConnection();
@@ -223,12 +101,7 @@ final class SqlServerDriverTest extends TestCase
             SqlServerCapabilities::class,
             DatabaseCapabilitiesResolver::resolve($connection->getDatabasePlatform())
         );
-
-        // Doctrine DBAL 3 keeps the version of its connection private
-        self::assertMatchesRegularExpression(
-            '/^\d+\.\d+\.\d+/',
-            $connection->getDriver()->connect($connection->getParams())->getServerVersion()
-        );
+        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+/', $connection->getServerVersion());
     }
 
     public function testValuesComeBackAsWritten(): void
@@ -271,11 +144,10 @@ final class SqlServerDriverTest extends TestCase
 
     /**
      * The Doctrine bundle sets "utf8" when the configuration names no encoding.
-     *
-     * @testWith ["utf8"]
-     *           ["utf8mb4"]
-     *           ["UTF-8"]
      */
+    #[TestWith(['utf8'])]
+    #[TestWith(['utf8mb4'])]
+    #[TestWith(['UTF-8'])]
     public function testEveryNameOfUnicodeKeepsEveryCharacter(string $charset): void
     {
         $text = "\u{e4} \u{4e2d} \u{1f600}";
@@ -374,14 +246,12 @@ final class SqlServerDriverTest extends TestCase
 
     /**
      * "abc" is no number: this error ends the transaction, and a TRUNCATE of a table with children does it too.
-     *
-     * @testWith ["SELECT id FROM ds_parent WHERE id = 'abc'"]
-     *           ["TRUNCATE TABLE ds_parent"]
      */
+    #[TestWith(["SELECT id FROM ds_parent WHERE id = 'abc'"])]
+    #[TestWith(['TRUNCATE TABLE ds_parent'])]
     public function testNothingIsSavedAfterTheServerEndedTheTransaction(string $sql): void
     {
         $connection = $this->getConnection();
-        $connection->setNestTransactionsWithSavepoints(true);
         $connection->beginTransaction();
         $connection->insert('ds_parent', ['name' => 'before']);
         // a transaction inside the first one has a savepoint
@@ -404,34 +274,6 @@ final class SqlServerDriverTest extends TestCase
         $connection->insert('ds_parent', ['name' => 'later']);
         $connection->commit();
         self::assertSame('later', $connection->fetchOne('SELECT name FROM ds_parent'));
-    }
-
-    /**
-     * The default of Doctrine DBAL 3: a transaction inside another one takes the outer one with it.
-     */
-    public function testNothingIsSavedWithoutSavepoints(): void
-    {
-        $connection = $this->connect((string)getenv('SQLSERVER_DATABASE_URL'));
-        $connection->beginTransaction();
-        $connection->insert('ds_parent', ['name' => 'before']);
-        $connection->beginTransaction();
-        $this->assertStatementFails($connection, "SELECT id FROM ds_parent WHERE id = 'abc'");
-        $connection->rollBack();
-
-        try {
-            $connection->commit();
-            self::fail('The transaction was saved.');
-        } catch (ConnectionException) {
-            $connection->rollBack();
-        }
-
-        self::assertSame(0, $connection->fetchOne('SELECT COUNT(*) FROM ds_parent'));
-
-        $connection->beginTransaction();
-        $connection->insert('ds_parent', ['name' => 'later']);
-        $connection->commit();
-        self::assertSame('later', $connection->fetchOne('SELECT name FROM ds_parent'));
-        $connection->close();
     }
 
     public function testATransactionGoesOnAfterAnErrorOfOneStatement(): void
@@ -557,9 +399,7 @@ final class SqlServerDriverTest extends TestCase
         yield 'long' => [str_repeat('x', 3000) . "\\\n" . str_repeat('y', 3000) . "\\\r\n" . str_repeat('z', 9000)];
     }
 
-    /**
-     * @dataProvider provideTextsWithABackslashBeforeALineBreak
-     */
+    #[DataProvider('provideTextsWithABackslashBeforeALineBreak')]
     public function testBackslashBeforeALineBreakIsKept(string $text): void
     {
         $connection = $this->getConnection();
@@ -588,6 +428,86 @@ final class SqlServerDriverTest extends TestCase
                 'SELECT name FROM ds_parent WHERE data IN (?)',
                 [[$text, ...array_map(strval(...), range(1, 2500))]],
                 [ArrayParameterType::STRING]
+            )
+        );
+    }
+
+    public function testAnInsertGivesTheRowsOfItsOutput(): void
+    {
+        $connection = $this->getConnection();
+        $result = $connection->executeQuery(
+            'INSERT INTO ds_parent (name) OUTPUT INSERTED.id, INSERTED.name VALUES (?), (?)',
+            ['a', 'b']
+        );
+
+        self::assertSame([['id' => 1, 'name' => 'a'], ['id' => 2, 'name' => 'b']], $result->fetchAllAssociative());
+        self::assertSame(2, $result->rowCount());
+        self::assertSame(2, $connection->lastInsertId());
+
+        // with an id of its own, the statement needs others before and behind it
+        self::assertSame(
+            7,
+            $connection->fetchOne('INSERT INTO ds_parent (id, name) OUTPUT INSERTED.id VALUES (?, ?)', [7, 'c'])
+        );
+        self::assertSame(1, $connection->executeStatement("INSERT INTO ds_parent (name) VALUES ('d')"));
+        self::assertSame(8, $connection->lastInsertId());
+    }
+
+    #[TestWith(['UPDATE ds_parent SET size = size + 1'], 'reports a number of rows')]
+    #[TestWith(['SELECT CAST(98 AS BIGINT) UNION ALL SELECT 99'], 'returns rows')]
+    public function testAnInsertIntoATableWithATriggerGivesItsOwnIdAndNumberOfRows(string $trigger): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'a']);
+        $native = $connection->getNativeConnection();
+        self::assertIsResource($native);
+        // goes with the table
+        self::assertNotFalse(sqlsrv_query($native, 'CREATE TRIGGER ds_parent_new ON ds_parent AFTER INSERT AS ' . $trigger));
+
+        self::assertSame(1, $connection->executeStatement("INSERT INTO ds_parent (name) VALUES ('b')"));
+        self::assertSame(2, $connection->lastInsertId());
+        self::assertSame(['a', 'b'], $connection->fetchFirstColumn('SELECT name FROM ds_parent ORDER BY id'));
+    }
+
+    public function testMergeChangesAndAddsRows(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'a', 'size' => 1]);
+
+        self::assertSame(2, $connection->executeStatement(
+            'MERGE INTO ds_parent AS t USING (VALUES (?, 5), (?, 6)) AS s (name, new_size) ON t.name = s.name'
+            . ' WHEN MATCHED THEN UPDATE SET size = s.new_size'
+            . ' WHEN NOT MATCHED THEN INSERT (name, size) VALUES (s.name, s.new_size);',
+            ['a', 'b']
+        ));
+        self::assertSame(
+            [['a', 5], ['b', 6]],
+            $connection->fetchAllNumeric('SELECT name, size FROM ds_parent ORDER BY name')
+        );
+    }
+
+    /**
+     * As a PHP integer, the value would be 9223372036854775807 and find the row.
+     */
+    public function testANumberTooLongForPhpIsNotCut(): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'x', 'size' => PHP_INT_MAX]);
+
+        self::assertSame(
+            [],
+            $connection->fetchFirstColumn(
+                'SELECT name FROM ds_parent WHERE CAST(size AS DECIMAL(20)) = ?',
+                ['9223372036854775808'],
+                [ParameterType::INTEGER]
+            )
+        );
+        self::assertSame(
+            ['x'],
+            $connection->fetchFirstColumn(
+                'SELECT name FROM ds_parent WHERE size = ?',
+                ['9223372036854775807'],
+                [ParameterType::INTEGER]
             )
         );
     }

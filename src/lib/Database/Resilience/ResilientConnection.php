@@ -13,26 +13,22 @@ use Doctrine\DBAL\Driver\API\ExceptionConverter;
 use Doctrine\DBAL\Driver\Connection;
 use Doctrine\DBAL\Driver\Exception;
 use Doctrine\DBAL\Driver\Result;
-use Doctrine\DBAL\Driver\ServerInfoAwareConnection;
 use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\Exception\ConnectionLost;
 use Doctrine\DBAL\Exception\DeadlockException;
-use Doctrine\DBAL\ParameterType;
-use LogicException;
 use PDO;
 use Psr\Log\LoggerInterface;
 
 /**
  * @internal
  */
-final class ResilientConnection implements ServerInfoAwareConnection
+final class ResilientConnection implements Connection
 {
     /** Errors that say the connection is gone and that Doctrine takes for something else. */
     private const array LOST_SQL_STATES = ['57P01', '57P02', '57P03', '57P05', '08000', '08003', '08006', '08S01'];
 
     private const string LOST_MESSAGE = '/server has gone away|Lost connection to|no connection to the server'
-        . '|FATAL: +terminating connection|server closed the connection unexpectedly|SSL SYSCALL error'
-        . '|could not (?:receive data from|send data to) server|SSL connection has been closed/i';
+        . '|SSL SYSCALL error|could not (?:receive data from|send data to) server|SSL connection has been closed/i';
 
     private Connection $connection;
 
@@ -73,55 +69,44 @@ final class ResilientConnection implements ServerInfoAwareConnection
         return $this->run($sql, fn (): Result => $this->connection->query($sql));
     }
 
-    public function exec(string $sql): int
+    public function exec(string $sql): int|string
     {
-        return $this->run($sql, fn (): int => $this->connection->exec($sql));
+        return $this->run($sql, fn (): int|string => $this->connection->exec($sql));
     }
 
-    /**
-     * @param mixed $value
-     * @param int $type
-     */
-    public function quote(
-        $value,
-        $type = ParameterType::STRING
-    ): mixed {
-        return $this->connection->quote($value, $type);
-    }
-
-    /**
-     * @param string|null $name
-     */
-    public function lastInsertId($name = null): int|string|false
+    public function quote(string $value): string
     {
-        return $this->connection->lastInsertId($name);
+        return $this->connection->quote($value);
     }
 
-    public function beginTransaction(): bool
+    public function lastInsertId(): int|string
+    {
+        return $this->connection->lastInsertId();
+    }
+
+    public function beginTransaction(): void
     {
         // nothing has been written yet, so this can always be sent again
-        $isOpen = $this->run('BEGIN', fn (): bool => $this->connection->beginTransaction(), true);
-        if ($isOpen) {
-            ++$this->openTransactions;
-        }
-
-        return $isOpen;
+        $this->run('BEGIN', function (): void {
+            $this->connection->beginTransaction();
+        }, true);
+        ++$this->openTransactions;
     }
 
-    public function commit(): bool
+    public function commit(): void
     {
         try {
-            return $this->connection->commit();
+            $this->connection->commit();
         } finally {
             $this->openTransactions = max(0, $this->openTransactions - 1);
             $this->lastUse = microtime(true);
         }
     }
 
-    public function rollBack(): bool
+    public function rollBack(): void
     {
         try {
-            return $this->connection->rollBack();
+            $this->connection->rollBack();
         } finally {
             $this->openTransactions = 0;
             $this->lastUse = microtime(true);
@@ -130,10 +115,6 @@ final class ResilientConnection implements ServerInfoAwareConnection
 
     public function getServerVersion(): string
     {
-        if (!$this->connection instanceof ServerInfoAwareConnection) {
-            throw new LogicException('The driver of this connection does not tell the version of the server.');
-        }
-
         return $this->connection->getServerVersion();
     }
 
