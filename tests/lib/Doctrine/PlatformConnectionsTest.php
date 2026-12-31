@@ -80,6 +80,13 @@ final class PlatformConnectionsTest extends TestCase
             ],
             ['oracle', 'sqlserver'],
         ];
+        yield 'a search engine from the environment' => [
+            ['ibexa.repositories' => ['main' => [
+                'storage' => ['connection' => 'oracle'],
+                'search' => ['engine' => '%env(SEARCH_ENGINE)%', 'connection' => 'sqlserver'],
+            ]]],
+            ['oracle', 'sqlserver'],
+        ];
         yield 'another search engine' => [
             ['ibexa.repositories' => ['main' => [
                 'storage' => ['connection' => 'sqlserver'],

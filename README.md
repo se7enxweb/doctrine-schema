@@ -206,6 +206,21 @@ connection of the project to an Oracle database keeps the `oci8` driver of Doctr
 - Oracle 19c and 21c themselves. The tests run on the version before and on a newer one.
 - Autonomous Database, Real Application Clusters and Data Guard.
 
+### A text that is a number
+
+Doctrine binds an id without a type as a text. The driver therefore compares a text that is a number as a number:
+`code <> '5'` leaves out rows with an empty `code`. Add `OR code IS NULL` if they are wanted.
+
+### Dropping tables
+
+A table is dropped with `PURGE`, since its counter would live on in the recycle bin of Oracle. `FLASHBACK TABLE` cannot
+bring it back. As with Doctrine, Oracle refuses to drop a table while a foreign key points to it. An
+installation that replaces the tables of an earlier one can use
+`OracleDbPlatform::getDropTableForReinstallationSQL()` with `CASCADE CONSTRAINTS PURGE`.
+
+`OracleCapabilities::getForeignKeyChecksSql(true)` switches on every foreign key of the user, also one that was switched
+off on purpose before.
+
 ### Texts longer than 4,000 bytes
 
 Such a text is saved and read like any other. Oracle cannot compare it in `DISTINCT`, `GROUP BY` and `UNION`, it answers
@@ -223,6 +238,10 @@ As on Oracle, it works on the connections of the Platform only. Another one keep
 - The Platform's core with its database drivers released.
 - Any version of SQL Server other than 2022.
 - Azure SQL Database and Azure SQL Managed Instance.
+
+### An INSERT with OUTPUT
+
+SQL Server refuses such a statement when it gives `NULL` for the id. Leave the column of the id out instead.
 
 ### Indexed texts take at most 840 characters
 
