@@ -13,6 +13,14 @@ say() { echo "RESULT $*"; }
 say "default entity manager: $(php bin/console debug:container --parameter=doctrine.default_entity_manager --format=json 2>/dev/null | tr -d '\n ')"
 say "packages: $(jq -r '[.packages[]|select(.name|test("^doctrine/(orm|migrations|dbal)$"))|.name+" "+.version]|join(", ")' composer.lock)"
 say "start: $(php "$here/tables.php" "$db")"
+if [ "${3:-}" = install ]; then
+    again() { php bin/console exponential:install exponential-oss --no-interaction > "$out/log" 2>&1; say "$1: exit $?, $(php "$here/tables.php" "$db")"; grep -v '^{' "$out/log" | grep -v '^ *$' | cut -c1-400 | tail -${2:-25}; }
+    again "installer again, no prototype, nothing changed"; again "a third time, no prototype"
+    cp "$here/PlatformTablesFilter.php" src/; cp "$here/zz_platform_tables_filter.yaml" config/packages/
+    php bin/console cache:clear --no-interaction > "$out/log" 2>&1 || { tail -30 "$out/log"; exit 1; }
+    again "installer again, with the prototype"
+    exit 0
+fi
 if [ "${3:-}" = generate ]; then
     touch "$out/m"; sleep 1.1; php bin/console doctrine:migrations:generate --no-interaction > "$out/log" 2>&1; code=$?
     f=$(find migrations src/Migrations -name 'Version*.php' -newer "$out/m" 2>/dev/null | head -1); say "generate: exit $code, $f"
