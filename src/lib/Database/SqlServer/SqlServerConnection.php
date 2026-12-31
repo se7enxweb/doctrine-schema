@@ -148,15 +148,18 @@ final class SqlServerConnection implements ServerInfoAwareConnection
             // an INSERT has some with OUTPUT
             $rows = $names === [] ? [] : $this->readRows($statement);
 
-            if ($isInsert) {
-                $this->readNextResult($statement);
-                $id = $this->readRows($statement)[0][0] ?? null;
-                $this->lastInsertId = is_int($id) ? $id : null;
-            } else {
-                // an error in a later statement of the batch only shows when it is asked for
-                while ($this->readNextResult($statement)) {
-                    continue;
+            $lastRows = [];
+            // an error in a later statement of the batch only shows when it is asked for
+            while ($this->readNextResult($statement)) {
+                // behind the rows of an OUTPUT comes a result without columns, the number of rows
+                if ($isInsert && sqlsrv_num_fields($statement) > 0) {
+                    $lastRows = $this->readRows($statement);
                 }
+            }
+
+            if ($isInsert) {
+                $id = $lastRows[0][0] ?? null;
+                $this->lastInsertId = is_int($id) ? $id : null;
             }
 
             return new SqlServerResult($names, $rows, $names === [] ? $rowCount : count($rows));
