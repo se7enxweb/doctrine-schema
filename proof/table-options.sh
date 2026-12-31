@@ -19,7 +19,7 @@ run() { # <state> <name> <command...>: output and generated files, without the t
         echo "--- generated file" >> "$out/$state/$name.txt"; cat "$file" >> "$out/$state/$name.txt"
         mv "$file" "$out/used-$state-$name-$(basename "$file")"
     done < <(find . -name 'Version*.php' -newer "$out/marker" -not -path './vendor/*' -not -path './var/*' | sort)
-    sed -i -E 's/Version[0-9]{14}/Version_TIME/g; s/[0-9]{14}/_TIME/g' "$out/$state/$name.txt"
+    sed -i -E 's/Version[0-9]{14}/Version_TIME/g; s/[0-9]{14}/_TIME/g; s/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/_TIME/g' "$out/$state/$name.txt"
     if [ "$code" != 0 ]; then echo "::error::$state: $* ended with $code"; tail -n 15 "$out/$name.err"; fail=1; fi
 }
 state() {
@@ -33,9 +33,48 @@ state() {
 echo "== a project without the section of the table options"
 cat config/packages/ibexa_doctrine_schema.yaml
 printf 'parameters:\n    database_charset: "%%env(DATABASE_CHARSET)%%"\n    database_collation: "%%env(DATABASE_COLLATION)%%"\n' > config/packages/ibexa_doctrine_schema.yaml
+mkdir -p src/Entity
+# notes: the table exists in "utf8" and lacks a column, so that the commands have something to say about it
+cat > src/Entity/Note.php <<'PHP'
+<?php
+
+namespace App\Entity;
+
+use Doctrine\ORM\Mapping as ORM;
+
+/**
+ * @ORM\Entity
+ * @ORM\Table(name="app_note")
+ */
+#[ORM\Entity]
+#[ORM\Table(name: 'app_note')]
+class Note
+{
+    /**
+     * @ORM\Id
+     * @ORM\Column(type="integer")
+     */
+    #[ORM\Id]
+    #[ORM\Column(type: 'integer')]
+    public int $id = 0;
+
+    /**
+     * @ORM\Column(type="string", length=255)
+     */
+    #[ORM\Column(type: 'string', length: 255)]
+    public string $title = '';
+
+    /**
+     * @ORM\Column(type="integer")
+     */
+    #[ORM\Column(type: 'integer')]
+    public int $missing = 0;
+}
+PHP
 php bin/console cache:clear --no-interaction
 options | tee "$out/options-before.json"
 php bin/console "${INSTALL_COMMAND}" exponential-oss --no-interaction
+sql "CREATE TABLE $DB.app_note (id INT NOT NULL, title VARCHAR(255) NOT NULL, PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8 COLLATE utf8_unicode_ci ENGINE = InnoDB"
 echo "== tables of the site"; collations "$DB" | tee "$out/collations-before.txt"
 grep -qE '^utf8(mb3)?_unicode_ci' "$out/collations-before.txt" || { echo "::error::no table in utf8, the case is not there"; exit 1; }
 
@@ -53,6 +92,9 @@ php bin/console cache:clear --no-interaction
 options | tee "$out/options-after.json"
 grep -q utf8mb4 "$out/options-after.json" || { echo "::error::the change is not active"; exit 1; }
 state after
+for n in schema-update migrations-diff; do
+    grep -q 'app_note.*missing' "$out/before/$n.txt" || { echo "::error::$n did not look at the table of the project, its result proves nothing"; fail=1; }
+done
 
 for f in "$out"/before/*.txt; do
     n=$(basename "$f"); echo "== $n: $(wc -l < "$f") lines before, $(wc -l < "$out/after/$n") after"; head -c 1500 "$f"; echo

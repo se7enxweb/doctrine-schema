@@ -17,7 +17,7 @@ jobs:
             fail-fast: false
             matrix:
                 line:
-                    - { name: '5', repository: se7enxweb/exponential-platform-dxp-starter, ref: main, install: 'ibexa:install' }
+                    - { name: '5', repository: se7enxweb/exponential-platform-dxp-starter, ref: main, install: 'exponential:install' }
                     - { name: '4.6', repository: se7enxweb/exponential-platform-v4x-dxp-skeleton, ref: '4.6', install: 'exponential:install' }
                 image: [ 'mysql:8.0', 'mariadb:11.4' ]
         env:
