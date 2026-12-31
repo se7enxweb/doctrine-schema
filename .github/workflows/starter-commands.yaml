@@ -1,4 +1,4 @@
-name: Tables of the platform in the commands of Doctrine
+name: Documented commands in the starters
 
 on:
     push:
@@ -8,45 +8,36 @@ permissions:
     contents: read
 
 jobs:
-    tests:
-        name: Core 6.x, ${{ matrix.db.name }}
+    commands:
+        name: ${{ matrix.p.repository }} ${{ matrix.p.ref }}
         runs-on: ubuntu-24.04
-        timeout-minutes: 40
+        timeout-minutes: 30
         strategy:
             fail-fast: false
+            max-parallel: 4
             matrix:
-                db:
-                    - { name: SQLite, url: '' }
-                    - { name: MySQL 8.4, image: 'mysql:8.4', port: '3306:3306', ready: 'mysqladmin -h127.0.0.1 -uroot -proot ping', url: 'mysql://root:root@127.0.0.1:3306/testdb?serverVersion=8.4.0' }
-                    - { name: MariaDB 11.4, image: 'mariadb:11.4', port: '3306:3306', ready: 'healthcheck.sh --connect --innodb_initialized', url: 'mysql://root:root@127.0.0.1:3306/testdb?serverVersion=11.4.0-MariaDB' }
-                    - { name: PostgreSQL 18, image: 'postgres:18', port: '5432:5432', ready: 'pg_isready -h 127.0.0.1 -U postgres', url: 'pgsql://postgres:root@127.0.0.1:5432/testdb?serverVersion=18' }
-        env:
-            COMPOSER_ROOT_VERSION: 6.0.x-dev
-            TEST_URL: ${{ matrix.db.url }}
+                p:
+                    - { repository: exponential-platform-v4x-dxp-skeleton, ref: '4.6', mode: drop }
+                    - { repository: exponential-platform-dxp-starter, ref: main, mode: drop }
+                    - { repository: exponential-platform-dxp-skeleton, ref: 6.x, mode: drop }
         steps:
             - uses: actions/checkout@v7
-              with: { repository: se7enxweb/core, ref: 6.x }
+              with: { path: proof }
             - uses: actions/checkout@v7
-              with: { path: proof-files }
-            - run: composer require --no-update --no-interaction "se7enxweb/doctrine-schema:6.x-dev" "se7enxweb/doctrine-migrations:6.x-dev"
-            - uses: ./.github/actions/composer-install
-              with: { php-version: '8.5', php-extensions: 'pdo_mysql, pdo_pgsql, pdo_sqlite, gd' }
-            - name: Start the database
-              if: matrix.db.image
+              with: { repository: 'se7enxweb/${{ matrix.p.repository }}', ref: '${{ matrix.p.ref }}', path: project }
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: '8.4'
+                  coverage: none
+                  extensions: gd, intl, xsl, pdo_sqlite, sqlite3, curl, mbstring, zip, sodium
+                  ini-values: memory_limit=-1
+                  tools: composer:v2
+            - uses: actions/setup-node@v4
+              with: { node-version: '24' }
+            - name: Commands
+              env:
+                  COMPOSER_NO_INTERACTION: 1
+                  COMPOSER_NO_AUDIT: 0
               run: |
-                  docker run -d --name db -p ${{ matrix.db.port }} -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=testdb -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=testdb -e POSTGRES_PASSWORD=root -e POSTGRES_DB=testdb ${{ matrix.db.image }}
-                  for i in $(seq 90); do docker exec db ${{ matrix.db.ready }} && sleep 3 && docker exec db ${{ matrix.db.ready }} && exit 0; sleep 2; done
-                  docker logs db; exit 1
-            - name: The change
-              run: cp -r proof-files/proof/tree/. . && git status --short | grep -v proof-files
-            - name: Tests
-              run: bash proof-files/proof/run.sh tests
-            - name: Tests on the names of Exponential
-              if: ${{ !cancelled() }}
-              run: IBEXA_TEST_EXPONENTIAL_NAMES=1 bash proof-files/proof/run.sh tests
-            - name: Without a part of the change the tests have to fail
-              if: ${{ !cancelled() }}
-              run: bash proof-files/proof/run.sh mutants
-            - name: Existing tests, code style, PHPStan
-              if: ${{ !cancelled() && matrix.db.name == 'SQLite' }}
-              run: bash proof-files/proof/run.sh static
+                  composer config -g github-oauth.github.com "${{ github.token }}"
+                  bash proof/proof/commands.sh "$GITHUB_WORKSPACE/project" "$GITHUB_WORKSPACE/proof/proof" ${{ matrix.p.mode }}
