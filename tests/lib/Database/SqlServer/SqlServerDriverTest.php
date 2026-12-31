@@ -453,6 +453,22 @@ final class SqlServerDriverTest extends TestCase
         self::assertSame(8, $connection->lastInsertId());
     }
 
+    #[TestWith(['UPDATE ds_parent SET size = size + 1'], 'reports a number of rows')]
+    #[TestWith(['SELECT CAST(98 AS BIGINT) UNION ALL SELECT 99'], 'returns rows')]
+    public function testAnInsertIntoATableWithATriggerGivesItsOwnIdAndNumberOfRows(string $trigger): void
+    {
+        $connection = $this->getConnection();
+        $connection->insert('ds_parent', ['name' => 'a']);
+        $native = $connection->getNativeConnection();
+        self::assertIsResource($native);
+        // goes with the table
+        self::assertNotFalse(sqlsrv_query($native, 'CREATE TRIGGER ds_parent_new ON ds_parent AFTER INSERT AS ' . $trigger));
+
+        self::assertSame(1, $connection->executeStatement("INSERT INTO ds_parent (name) VALUES ('b')"));
+        self::assertSame(2, $connection->lastInsertId());
+        self::assertSame(['a', 'b'], $connection->fetchFirstColumn('SELECT name FROM ds_parent ORDER BY id'));
+    }
+
     public function testMergeChangesAndAddsRows(): void
     {
         $connection = $this->getConnection();
