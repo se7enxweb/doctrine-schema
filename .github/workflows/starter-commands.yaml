@@ -14,12 +14,12 @@ jobs:
         timeout-minutes: 30
         strategy:
             fail-fast: false
-            max-parallel: 2
+            max-parallel: 4
             matrix:
                 p:
-                    - { repository: exponential-platform-v4x-dxp-skeleton, ref: '4.6', core: hide-platform-tables-46 }
+                    - { repository: exponential-platform-v4x-dxp-skeleton, ref: '4.6', core: "4.6" }
                     - { repository: exponential-platform-dxp-starter, ref: main, core: main }
-                    - { repository: exponential-platform-dxp-skeleton, ref: 6.x, core: schema-drop-entities-only }
+                    - { repository: exponential-platform-dxp-skeleton, ref: 6.x, core: 6.x }
                 db:
                     - { name: SQLite, url: 'sqlite:////tmp/queue.db' }
                     - { name: MySQL, image: 'mysql:8.4', port: '3306:3306', ready: 'mysqladmin -h127.0.0.1 -uroot -proot ping', url: 'mysql://root:root@127.0.0.1:3306/testdb?serverVersion=8.4.0&charset=utf8mb4' }

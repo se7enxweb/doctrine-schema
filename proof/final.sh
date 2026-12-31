@@ -4,8 +4,9 @@ set -uo pipefail
 cd "$1"; here=$2; core=$4; out=$(mktemp -d); mkdir -p migrations src/Entity; bad=0
 export APP_ENV=dev APP_DEBUG=0 DATABASE_URL="$3" SEARCH_ENGINE=legacy APP_SECRET=0123456789abcdef0123456789abcdef MESSENGER_TRANSPORT_DSN=sync://
 composer update --no-progress > "$out/log" 2>&1 || { tail -40 "$out/log"; exit 1; }
-v=$(find vendor/se7enxweb vendor/ibexa -maxdepth 1 -name core 2>/dev/null | head -1); [ -n "$v" ] || { echo "::error::no core"; exit 1; }
-echo "RESULT core $(jq -r '.packages[]|select(.name=="se7enxweb/core" or .name=="ibexa/core")|.version' composer.lock) in $v, replaced by the branch"
+v=$(find -L vendor -path '*/src/bundle/Core/IbexaCoreBundle.php' 2>/dev/null | head -1); v=${v%/src/bundle/*}; [ -n "$v" ] || { echo "::error::no core"; ls vendor vendor/se7enxweb | head -150; exit 1; }
+say() { echo "RESULT $*"; }
+say "core $(jq -r --arg n "${v#vendor/}" '.packages[]|select(.name==$n)|.version' composer.lock) in $v, replaced by the branch"
 cp -r "$core/src/." "$v/src/"; [ -f "$v/src/bundle/Core/Doctrine/PlatformTablesFilter.php" ] || exit 1
 composer dump-autoload > "$out/log" 2>&1 || { tail -20 "$out/log"; exit 1; }
 php bin/console exponential:install exponential-oss --no-interaction > "$out/log" 2>&1 || { tail -40 "$out/log"; exit 1; }
