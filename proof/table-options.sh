@@ -82,6 +82,13 @@ echo "== foreign keys on columns that are not numbers"
 sql "SELECT COUNT(*) FROM information_schema.key_column_usage WHERE table_schema='$DB' AND referenced_table_name IS NOT NULL"
 sql "SELECT k.table_name, k.column_name, k.referenced_table_name, c.column_type FROM information_schema.key_column_usage k JOIN information_schema.columns c ON c.table_schema=k.table_schema AND c.table_name=k.table_name AND c.column_name=k.column_name WHERE k.table_schema='$DB' AND k.referenced_table_name IS NOT NULL AND c.character_set_name IS NOT NULL" | tee "$out/text-foreign-keys.txt"
 
+echo "== which entities Doctrine knows"
+php bin/console debug:container --parameter=doctrine.default_entity_manager --no-ansi 2>/dev/null || true
+php bin/console doctrine:mapping:info --no-ansi 2>&1 | grep -v Deprecated | head -30 || true
+php bin/console debug:config doctrine orm --no-ansi 2>/dev/null | head -60 || true
+cat config/packages/doctrine.yaml | head -40
+ls -la src/Entity
+state control
 state before
 echo "== the change"
 mkdir -p $schema/src/contracts/Database
@@ -99,8 +106,11 @@ done
 for f in "$out"/before/*.txt; do
     n=$(basename "$f"); echo "== $n: $(wc -l < "$f") lines before, $(wc -l < "$out/after/$n") after"; head -c 1500 "$f"; echo
     grep -inE 'utf8|charset|character set|collat' "$f" | cut -c1-200 | head -5 || true
-    if diff -u "$f" "$out/after/$n"; then echo "SAME: $n"; else echo "::error::DIFFERENT: $n"; fail=1; fi
+    diff "$out/control/$n" "$f" > /dev/null && echo "order without the change: the same twice" || echo "order without the change: differs by itself"
+    diff "$f" "$out/after/$n" > /dev/null && echo "order with the change: the same" || echo "order with the change: differs"
 done
+python3 -I "$change/../norm.py" "$out" | tee "$out/statements.txt"
+if grep -q "NOT EQUAL" "$out/statements.txt"; then echo "::error::other statements"; fail=1; fi
 echo "== the tables are as they were"; collations "$DB" | diff "$out/collations-before.txt" - && echo SAME
 
 echo "== a new installation with the change"
