@@ -90,6 +90,8 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
 
     /**
      * Doctrine drops a table that no entity describes. That it is one of the project is nothing the platform can know.
+     *
+     * @param array<string, mixed> $input
      */
     #[DataProvider('provideComparingCommands')]
     public function testATableOfTheProjectWithoutAnEntityIsTreatedAsBefore(array $input): void
@@ -123,7 +125,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
     {
         $this->boot(true);
 
-        $this->runCommand(['command' => 'doctrine:schema:validate', '-v' => true]);
+        $this->runWithEvents(['command' => 'doctrine:schema:validate', '-v' => true]);
 
         self::assertSame(2, $this->tester->getStatusCode(), $this->tester->getDisplay());
         self::assertStringContainsString('CREATE TABLE project_note ', $this->tester->getDisplay());
@@ -134,7 +136,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
     {
         $this->boot(false);
 
-        $this->runCommand(['command' => 'doctrine:schema:validate', '--skip-sync' => true]);
+        $this->runWithEvents(['command' => 'doctrine:schema:validate', '--skip-sync' => true]);
 
         self::assertSame(0, $this->tester->getStatusCode(), $this->tester->getDisplay());
         self::assertSame('', $this->tester->getErrorOutput());
@@ -237,7 +239,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
      */
     private function runComparison(array $input): string
     {
-        $this->runCommand($input);
+        $this->runWithEvents($input);
         $display = $this->tester->getDisplay();
         self::assertSame(0, $this->tester->getStatusCode(), $display . $this->tester->getErrorOutput());
         if ($input['command'] !== self::DIFF) {
@@ -259,7 +261,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
      *
      * @param array<string, mixed> $input
      */
-    private function runCommand(array $input): void
+    private function runWithEvents(array $input): void
     {
         $this->tester->run($input, ['interactive' => false, 'capture_stderr_separately' => true]);
     }

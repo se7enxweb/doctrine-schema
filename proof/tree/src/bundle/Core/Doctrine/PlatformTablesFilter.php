@@ -40,6 +40,9 @@ final class PlatformTablesFilter
         return $this->hiddenNames !== null;
     }
 
+    /**
+     * @param string|AbstractAsset<*> $asset
+     */
     public function __invoke(string | AbstractAsset $asset): bool
     {
         if ($this->hiddenNames === null) {

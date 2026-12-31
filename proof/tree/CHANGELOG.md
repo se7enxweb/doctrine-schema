@@ -14,6 +14,11 @@ changes are listed in the `ibexa/core` release notes.
   columns of indexes.
 - Fixed: On SQL Server, `exponential:database:check` no longer warns about long
   texts that are defined as in a new installation.
+- Added: `ibexa.orm.hide_platform_tables: true` keeps the tables of the platform
+  out of `doctrine:migrations:diff`, `doctrine:schema:update` and
+  `doctrine:schema:validate`, which would drop or rebuild them. It is off by
+  default. Without it, the commands warn on the error output when tables of the
+  platform are compared; their result stays the same. See `doc/databases.md`.
 
 ## 6.x, up to 6.0.0.7
 
