@@ -31,6 +31,9 @@ services:
     Ibexa\DoctrineSchema\Database\DbPlatform\:
         resource: '../../../lib/Database/DbPlatform/*'
 
+    Ibexa\DoctrineSchema\Database\Collation\:
+        resource: '../../../lib/Database/Collation/*'
+
     # Lets the address of a connection be one of MongoDB; other addresses go to DoctrineBundle unchanged
     Ibexa\DoctrineSchema\Database\MongoDb\MongoDbConnectionFactory:
         decorates: doctrine.dbal.connection_factory
