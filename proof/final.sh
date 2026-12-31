@@ -53,7 +53,7 @@ printf 'doctrine_migrations:\n    em: default\n' > config/packages/zz_migrations
 diffcmd "on, em: default in the settings"; clean "diff without --em, with em: default"
 [ -n "$last" ] && mv "$last" "$origin"; clear
 php bin/console doctrine:migrations:migrate --no-interaction > "$out/log" 2>&1; code=$?; say "migrate without --em: exit $code"; [ "$code" = 0 ] || { fail migrate; tail -20 "$out/log"; }
-diffcmd "after migrate" --allow-empty-diff; [ "$code" = 0 ] && [ "$p$n" = 00 ] || fail "a second diff is not empty"; [ -z "$f$last" ] || sed -n '/function up(/,/^}/p' "$last"
+diffcmd "after migrate" --allow-empty-diff; [ "$code" = 0 ] && [ "$p$n" = 00 ] || fail "a second diff is not empty"; [ -z "$last" ] || sed -n '/function up(/,/^}/p' "$last"
 php bin/console doctrine:schema:validate --em=default > "$out/log" 2>&1; code=$?; say "validate --em=default: exit $code"; [ "$code" = 0 ] || { fail validate; tail -15 "$out/log"; }
 platform on; mv config/packages/zz_hide_platform_tables.yaml "$out/"; clear; platform off; mv "$out/zz_hide_platform_tables.yaml" config/packages/; clear
 for k in compare diff; do cmp -s "$out/on.$k" "$out/off.$k" && say "commands of the platform, $k: the same with and without the setting, $(tail -1 "$out/on.compare"), on app_note $(sed -n '/function down(/q;p' "$out/on.$k" | grep -c app_note)" || { fail "commands of the platform, $k: different"; diff "$out/off.$k" "$out/on.$k" | head -20; }; done
