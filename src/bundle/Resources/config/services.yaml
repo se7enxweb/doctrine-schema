@@ -41,6 +41,13 @@ services:
             - { name: doctrine.middleware, priority: !php/const Ibexa\DoctrineSchema\Database\Resilience\ResilienceMiddleware::PRIORITY }
             - { name: monolog.logger, channel: doctrine }
 
+    # PlatformConnectionsPass limits both to the connections of the platform
+    Ibexa\DoctrineSchema\Database\Oracle\OracleMiddleware:
+        autoconfigure: false
+        tags:
+            # next to the real driver, below every other middleware
+            - { name: doctrine.middleware, priority: !php/const Ibexa\DoctrineSchema\Database\Oracle\OracleMiddleware::PRIORITY }
+
     Ibexa\DoctrineSchema\Database\SqlServer\SqlServerMiddleware:
         autoconfigure: false
         tags:

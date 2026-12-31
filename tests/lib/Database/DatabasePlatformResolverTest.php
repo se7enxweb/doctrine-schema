@@ -11,6 +11,7 @@ namespace Ibexa\Tests\DoctrineSchema\Database;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\MariaDBPlatform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
+use Doctrine\DBAL\Platforms\OraclePlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SqlitePlatform;
 use Doctrine\DBAL\Platforms\SQLServerPlatform;
@@ -32,6 +33,7 @@ final class DatabasePlatformResolverTest extends TestCase
         yield 'MariaDB' => [new MariaDBPlatform(), DatabasePlatformName::MySQL];
         yield 'PostgreSQL' => [new PostgreSQLPlatform(), DatabasePlatformName::PostgreSQL];
         yield 'SQLite' => [new SqlitePlatform(), DatabasePlatformName::SQLite];
+        yield 'Oracle' => [new OraclePlatform(), DatabasePlatformName::Oracle];
         yield 'SQL Server' => [new SQLServerPlatform(), DatabasePlatformName::SQLServer];
     }
 

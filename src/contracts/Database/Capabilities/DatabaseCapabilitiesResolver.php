@@ -21,6 +21,7 @@ final class DatabaseCapabilitiesResolver
         MySqlCapabilities::class,
         PostgreSqlCapabilities::class,
         SqliteCapabilities::class,
+        OracleCapabilities::class,
         SqlServerCapabilities::class,
     ];
 

@@ -37,6 +37,7 @@ final class DatabasePlatformResolver
             // DBAL 3.x
             'Doctrine\\DBAL\\Platforms\\SqlitePlatform',
         ],
+        DatabasePlatformName::Oracle->value => ['Doctrine\\DBAL\\Platforms\\OraclePlatform'],
         DatabasePlatformName::SQLServer->value => ['Doctrine\\DBAL\\Platforms\\SQLServerPlatform'],
     ];
 

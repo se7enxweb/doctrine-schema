@@ -16,6 +16,7 @@ use Doctrine\DBAL\Exception\DatabaseObjectNotFoundException;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Tools\DsnParser;
+use Ibexa\DoctrineSchema\Database\Oracle\OracleMiddleware;
 use Ibexa\DoctrineSchema\Database\SqlServer\SqlServerMiddleware;
 use RuntimeException;
 
@@ -202,6 +203,7 @@ final readonly class TestServer
         $configuration = new Configuration();
         $configuration->setMiddlewares([
             ...match ($this->kind) {
+                self::ORACLE => [new OracleMiddleware()],
                 self::SQL_SERVER => [new SqlServerMiddleware()],
                 default => [],
             },

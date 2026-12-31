@@ -12,10 +12,12 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
+use Doctrine\DBAL\Platforms\OraclePlatform;
 use Doctrine\DBAL\Types\JsonType;
 use Doctrine\DBAL\Types\StringType;
 use Doctrine\DBAL\Types\TextType;
 use Ibexa\Contracts\DoctrineSchema\Database\DatabasePlatformResolver;
+use Ibexa\DoctrineSchema\Database\DbPlatform\OracleDbPlatform;
 use Ibexa\DoctrineSchema\Database\DbPlatform\SqliteDbPlatform;
 use Ibexa\DoctrineSchema\Database\DbPlatform\SqlServerDbPlatform;
 use Ibexa\DoctrineSchema\Exporter\SchemaExporter;
@@ -48,7 +50,7 @@ class SchemaExporterTest extends TestCase
     {
         $data = [];
 
-        $databasePlatforms = [new SqliteDbPlatform(), new MySQLPlatform(), new SqlServerDbPlatform()];
+        $databasePlatforms = [new SqliteDbPlatform(), new MySQLPlatform(), new OracleDbPlatform(), new SqlServerDbPlatform()];
 
         // iterate over output files to avoid loading it for each platform
         $directoryIterator = new \DirectoryIterator(__DIR__ . '/_fixtures/output');
@@ -108,7 +110,13 @@ class SchemaExporterTest extends TestCase
 
         try {
             $connection = $this->getDatabaseConnection($databasePlatform);
-            $connection->executeStatement($inputSchemaSQL);
+            // Oracle takes one statement at a time
+            $statements = $databasePlatform instanceof OraclePlatform
+                ? array_filter(array_map(trim(...), explode(';', $inputSchemaSQL)))
+                : [$inputSchemaSQL];
+            foreach ($statements as $statement) {
+                $connection->executeStatement($statement);
+            }
             $inputSchema = $connection->createSchemaManager()->introspectSchema();
             $rootDir = dirname(__DIR__, 3);
 
@@ -138,6 +146,7 @@ class SchemaExporterTest extends TestCase
      */
     public static function providerForTestExportOfAnImportedSchema(): iterable
     {
+        yield 'oracle' => [new OracleDbPlatform()];
         yield 'sqlserver' => [new SqlServerDbPlatform()];
     }
 
@@ -173,6 +182,12 @@ class SchemaExporterTest extends TestCase
         self::assertInstanceOf(JsonType::class, $tables->getTable('my_content')->getColumn('payload')->getType());
 
         $exported = $importer->importFromSource($this->exporter->export($tables))->toSql($platform);
+        if ($databasePlatform instanceof OracleDbPlatform) {
+            // Oracle does not keep the case of a name: IDX_3C449C5384A0A3ED comes back in lower case
+            $statements = array_map('strtolower', $statements);
+            $exported = array_map('strtolower', $exported);
+        }
+
         // in the order of the schema file or in the one of the database
         self::assertEqualsCanonicalizing($statements, $exported);
     }
@@ -182,6 +197,7 @@ class SchemaExporterTest extends TestCase
      */
     public static function providerForTestTextOfTheLengthOfAnIndexedOne(): iterable
     {
+        yield 'oracle' => [new OracleDbPlatform(), 'VARCHAR2(3000 BYTE)', 'VARCHAR2(2999 BYTE)'];
         yield 'sqlserver' => [new SqlServerDbPlatform(), 'NVARCHAR(840)', 'NVARCHAR(839)'];
     }
 
