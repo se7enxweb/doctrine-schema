@@ -16,7 +16,6 @@ use Ibexa\Bundle\Core\DependencyInjection\Configuration\Parser\Repository\Search
 use Ibexa\Bundle\Core\DependencyInjection\Configuration\Parser\Repository\Storage;
 use Ibexa\Bundle\Core\DependencyInjection\IbexaCoreExtension;
 use Ibexa\Bundle\Core\DependencyInjection\ServiceTags;
-use Ibexa\Bundle\Core\Doctrine\PlatformTablesFilter;
 use Ibexa\Bundle\Core\Features\Context\QueryControllerContext;
 use Ibexa\Contracts\Core\Repository\Values\Filter\CriterionQueryBuilder;
 use Ibexa\Contracts\Core\Repository\Values\Filter\SortClauseQueryBuilder;
@@ -853,9 +852,6 @@ class IbexaCoreExtensionTest extends AbstractExtensionTestCase
         $this->load();
 
         $this->assertContainerBuilderHasParameter('ibexa.orm.hide_platform_tables', false);
-        self::assertFalse(
-            $this->container->getDefinition(PlatformTablesFilter::class)->hasTag('doctrine.dbal.schema_filter')
-        );
     }
 
     public function testPlatformTablesCanBeHiddenFromDoctrine(): void
@@ -863,10 +859,6 @@ class IbexaCoreExtensionTest extends AbstractExtensionTestCase
         $this->load(['orm' => ['hide_platform_tables' => true]]);
 
         $this->assertContainerBuilderHasParameter('ibexa.orm.hide_platform_tables', true);
-        $this->assertContainerBuilderHasServiceDefinitionWithTag(
-            PlatformTablesFilter::class,
-            'doctrine.dbal.schema_filter'
-        );
     }
 
     public function testNoExponentialUsesTheDatabaseByDefault(): void

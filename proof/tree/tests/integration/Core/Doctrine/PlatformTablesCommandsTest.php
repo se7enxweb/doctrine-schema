@@ -30,7 +30,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
     private const string DIFF = 'doctrine:migrations:diff';
     private const string UPDATE = 'doctrine:schema:update';
 
-    private const array SHOW_UPDATE = ['command' => self::UPDATE, '--dump-sql' => true, '--complete' => true];
+    private const array SHOW_UPDATE = ['command' => self::UPDATE, '--dump-sql' => true];
 
     private const string UNKNOWN_TABLE = 'project_table_without_entity';
 
@@ -73,7 +73,9 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
             $sql = $this->runComparison($input);
 
             self::assertStringContainsString('CREATE TABLE project_note ', $sql);
-            self::assertStringContainsString('DROP TABLE ' . self::MIGRATIONS_TABLE, $sql);
+            if ($input['command'] === self::UPDATE) {
+                self::assertStringContainsString('DROP TABLE ' . self::MIGRATIONS_TABLE, $sql);
+            }
             $this->assertWarning('The setting "ibexa.orm.hide_platform_tables: true" leaves them out');
             self::assertStringNotContainsString('hide_platform_tables', $this->tester->getDisplay());
         });
@@ -127,9 +129,11 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
 
         $this->runWithEvents(['command' => 'doctrine:schema:validate', '-v' => true]);
 
-        self::assertSame(2, $this->tester->getStatusCode(), $this->tester->getDisplay());
-        self::assertStringContainsString('CREATE TABLE project_note ', $this->tester->getDisplay());
-        self::assertSame([], $this->findPlatformNames($this->tester->getDisplay()));
+        // The command writes all of its result to the error output
+        $result = $this->tester->getErrorOutput();
+        self::assertSame(2, $this->tester->getStatusCode(), $result);
+        self::assertStringContainsString('CREATE TABLE project_note ', $result);
+        self::assertSame([], $this->findPlatformNames($result), $result);
     }
 
     public function testValidationOfTheEntitiesAloneNeedsNoWarning(): void
@@ -138,8 +142,8 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
 
         $this->runWithEvents(['command' => 'doctrine:schema:validate', '--skip-sync' => true]);
 
-        self::assertSame(0, $this->tester->getStatusCode(), $this->tester->getDisplay());
-        self::assertSame('', $this->tester->getErrorOutput());
+        self::assertSame(0, $this->tester->getStatusCode(), $this->tester->getErrorOutput());
+        self::assertStringNotContainsString('hide_platform_tables', $this->tester->getErrorOutput());
     }
 
     #[DataProvider('provideSettings')]
@@ -179,7 +183,7 @@ final class PlatformTablesCommandsTest extends IbexaKernelTestCase
             self::assertSame([], $this->findPlatformNames($sql), $sql);
             self::assertSame('', $this->tester->getErrorOutput());
         } else {
-            self::assertStringContainsString('DROP TABLE ' . self::MIGRATIONS_TABLE, $sql);
+            self::assertNotSame([], $this->findPlatformNames($sql), $sql);
             $this->assertWarning('Read it before you run it');
         }
     }

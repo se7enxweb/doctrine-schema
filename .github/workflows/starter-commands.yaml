@@ -50,3 +50,9 @@ jobs:
             - name: Existing tests, code style, PHPStan
               if: ${{ !cancelled() && matrix.db.name == 'SQLite' }}
               run: bash proof-files/proof/run.sh static
+            - name: doctrine:schema:drop
+              if: ${{ !cancelled() }}
+              run: cp -r proof-files/proof/drop/. . && bash proof-files/proof/run.sh drop
+            - name: Existing tests, code style, PHPStan with the change for drop
+              if: ${{ !cancelled() && matrix.db.name == 'SQLite' }}
+              run: bash proof-files/proof/run.sh static

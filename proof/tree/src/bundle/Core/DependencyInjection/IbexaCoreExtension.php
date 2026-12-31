@@ -23,7 +23,6 @@ use Ibexa\Bundle\Core\DependencyInjection\Exponential\SettingsMapper;
 use Ibexa\Bundle\Core\DependencyInjection\Exponential\SettingsReader;
 use Ibexa\Bundle\Core\DependencyInjection\Security\PolicyProvider\PoliciesConfigBuilder;
 use Ibexa\Bundle\Core\DependencyInjection\Security\PolicyProvider\PolicyProviderInterface;
-use Ibexa\Bundle\Core\Doctrine\PlatformTablesFilter;
 use Ibexa\Bundle\Core\EventListener\PlatformTablesCommandListener;
 use Ibexa\Bundle\Core\SiteAccess\SiteAccessConfigurationFilter;
 use Ibexa\Contracts\Core\MVC\EventSubscriber\ConfigScopeChangeSubscriber;
@@ -400,7 +399,6 @@ class IbexaCoreExtension extends Extension implements PrependExtensionInterface
     ): void {
         if ($config['orm']['hide_platform_tables'] ?? false) {
             $container->setParameter(PlatformTablesCommandListener::PARAMETER, true);
-            $container->getDefinition(PlatformTablesFilter::class)->addTag('doctrine.dbal.schema_filter');
         }
 
         if (!isset($config['orm']['entity_mappings'])) {

@@ -25,11 +25,20 @@ case $1 in
         mutant 'the listener staying out' $S 's/platformTablesFilter->isActive()/platformTablesFilter->isActive() \&\& false/'
         mutant 'the tables of entities' $L 's/if (in_array(\$tableName, \$entityTables, true))/if (false)/'
         mutant 'the end of the filter' $L 's/\$this->filter->showAll();//'
+        mutant 'the other connections' src/bundle/Core/DependencyInjection/Compiler/HidePlatformTablesPass.php 's/array_keys(\$connections)/["default"]/'
         mutant 'the names of sequences' $L "s/_%s_seq'/_%s_other'/"
         exit $bad ;;
+    drop)
+        fresh; suite 'PlatformTablesCommandsTest|SchemaBuilderTablesSchemaListenerTest|SharedDatabaseCommands' --testdox --display-warnings; r=$?
+        F=src/bundle/Core/EventListener/PlatformTablesCommandListener.php; cp $F "$RUNNER_TEMP/original"
+        sed -i 's/\$this->filter->hide(\[\]);/$x = 1;/' $F; cmp -s $F "$RUNNER_TEMP/original" && r=1
+        fresh > /dev/null 2>&1; suite PlatformTablesCommandsTest > "$RUNNER_TEMP/log" 2>&1; code=$?
+        echo "RESULT without the change for drop: exit $code, $(grep -E '^(Tests:|OK)' "$RUNNER_TEMP/log"); $(grep -E '^[0-9]+\) ' "$RUNNER_TEMP/log" | sed 's/.*:://' | tr '\n' ';')"
+        [ "$code" -ne 0 ] && grep -q '^Tests:' "$RUNNER_TEMP/log" || r=1
+        cp "$RUNNER_TEMP/original" $F; exit $r ;;
     static)
         r=0
-        vendor/bin/phpunit -c phpunit.xml --filter 'IbexaCoreExtensionTest|CommandListenerTest|CommandConnection|InjectEntityManagerMapping' || r=1
+        vendor/bin/phpunit -c phpunit.xml --filter 'IbexaCoreExtensionTest|CommandListenerTest|CommandConnection|InjectEntityManagerMapping|HidePlatformTablesPassTest' || r=1
         vendor/bin/php-cs-fixer fix --config=.php-cs-fixer.php --dry-run --diff -- $(git status --short -uall | grep -v proof-files | awk '{print $2}' | grep '\.php$') || r=1
         composer run-script phpstan || r=1
         [ -x vendor/bin/deptrac ] && { vendor/bin/deptrac analyse --no-progress || r=1; }
