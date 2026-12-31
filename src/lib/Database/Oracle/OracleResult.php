@@ -36,10 +36,12 @@ final class OracleResult implements Result
 
     /**
      * @param resource $statement
+     * @param resource $connection
      * @param array<string, string> $columnNames
      */
     public function __construct(
         private readonly mixed $statement,
+        private readonly mixed $connection,
         private readonly array $columnNames,
         private readonly bool $readsDictionary,
         private readonly ?int $rowCount = null,
@@ -55,6 +57,12 @@ final class OracleResult implements Result
             }
 
             return false;
+        }
+
+        if (in_array(false, $row, true)) {
+            // The extension puts false in place of a long text or a file it could not read, and only gives a warning. No
+            // column has such a value. A site would show it as empty, and store that with the next change.
+            throw OracleException::fromResource($this->connection);
         }
 
         $values = [];

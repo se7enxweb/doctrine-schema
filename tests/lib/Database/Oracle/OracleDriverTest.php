@@ -745,6 +745,32 @@ final class OracleDriverTest extends TestCase
         }
     }
 
+    /**
+     * For example when the old value of a long text is gone (ORA-01555), or its block is damaged. A file that does not exist
+     * is read in the same way.
+     */
+    #[TestWith(['fetchNumeric'])]
+    #[TestWith(['fetchAssociative'])]
+    #[TestWith(['fetchOne'])]
+    #[TestWith(['fetchAllNumeric'])]
+    #[TestWith(['fetchAllAssociative'])]
+    #[TestWith(['fetchFirstColumn'])]
+    public function testALongValueThatCannotBeReadIsAnError(string $method): void
+    {
+        $connection = $this->getConnection();
+        self::assertSame('', $connection->fetchOne('SELECT EMPTY_CLOB() FROM DUAL'));
+
+        try {
+            $connection->executeQuery("SELECT BFILENAME('DS_MISSING', 'missing.txt') AS data FROM DUAL")->$method();
+            self::fail('The value was read.');
+        } catch (DriverException $e) {
+            // ORA-22285: non-existent directory or file
+            self::assertSame(22285, $e->getCode());
+        }
+
+        self::assertSame(1, $connection->fetchOne('SELECT 1'));
+    }
+
     private function getConnection(): Connection
     {
         self::assertNotNull(self::$connection);
