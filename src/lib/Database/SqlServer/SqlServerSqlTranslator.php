@@ -18,6 +18,7 @@ use Ibexa\DoctrineSchema\Database\Sql\SqlTokenizer;
  * - A text with characters outside of ASCII is marked as Unicode, and keeps a backslash at the end of a line.
  * - A MERGE keeps its semicolon at the end.
  * - Reserved words are quoted where they are names; TRUE and FALSE are 1 and 0.
+ * - Whole numbers too large for INT are BIGINT in a statement with a bit operator.
  * - Columns that have another name in the tables of Exponential get that one, and keep their own in the result.
  *
  * @internal
@@ -50,6 +51,8 @@ final class SqlServerSqlTranslator
     ];
 
     private const int CACHE_SIZE = 500;
+
+    private const int LARGEST_INT = 2147483647;
 
     /** @var array<string, SqlServerSql> */
     private array $cache = [];
@@ -142,6 +145,9 @@ final class SqlServerSqlTranslator
             }
         }
 
+        if ($isData) {
+            $parts = $this->markLargeNumbers($parts);
+        }
         $parts = $this->removeRepeatedSorting($parts);
         foreach ($parts as $part) {
             if ($this->isWord($part, 'MERGE')) {
@@ -157,6 +163,33 @@ final class SqlServerSqlTranslator
         $insert = $isInsert ? $this->readInsert($parts) : null;
 
         return new SqlServerSql(array_column($parts, 1), $insert, $isInsert, $columnNames);
+    }
+
+    /**
+     * SQL Server reads a whole number that is too large for INT as NUMERIC, and its bit operators refuse that type.
+     * The masks of languages from the 31st on are such numbers.
+     *
+     * @param list<array{string, string|SqlServerParameter}> $parts
+     *
+     * @return list<array{string, string|SqlServerParameter}>
+     */
+    private function markLargeNumbers(array $parts): array
+    {
+        if (array_intersect(['&', '|', '^', '~'], array_filter(array_column($parts, 1), 'is_string')) === []) {
+            return $parts;
+        }
+
+        foreach ($parts as [$type, &$text]) {
+            // a number that is larger than the largest BIGINT stays as it is
+            if (
+                $type === 'number' && is_string($text) && ctype_digit($text)
+                && (int)filter_var(ltrim($text, '0'), FILTER_VALIDATE_INT) > self::LARGEST_INT
+            ) {
+                $text = sprintf('CAST(%s AS BIGINT)', $text);
+            }
+        }
+
+        return $parts;
     }
 
     /**

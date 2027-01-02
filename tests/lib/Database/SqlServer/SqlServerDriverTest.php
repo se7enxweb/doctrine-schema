@@ -128,6 +128,37 @@ final class SqlServerDriverTest extends TestCase
     }
 
     /**
+     * SQL Server reads a whole number that is too large for INT as NUMERIC, and "&" refuses that type.
+     */
+    public function testMasksOfManyLanguages(): void
+    {
+        $connection = $this->getConnection();
+        foreach ([1 << 30, 1 << 31, 1 << 62] as $language) {
+            $connection->insert('ds_parent', ['name' => 'x' . $language, 'size' => $language + 1]);
+        }
+
+        foreach ([1 << 30, 1 << 31, 1 << 62] as $language) {
+            self::assertSame(
+                ['x' . $language],
+                $connection->fetchFirstColumn('SELECT name FROM ds_parent WHERE (size & ' . $language . ') > 0')
+            );
+            self::assertSame(
+                ['x' . $language],
+                $connection->fetchFirstColumn('SELECT name FROM ds_parent WHERE (size & ?) > 0', [$language])
+            );
+            // the first values of a long list are written into the statement
+            self::assertSame(
+                ['x' . $language],
+                $connection->fetchFirstColumn(
+                    'SELECT name FROM ds_parent WHERE (size & ?) > 0 AND id NOT IN (?)',
+                    [$language, range(1000001, 1002500)],
+                    [ParameterType::INTEGER, ArrayParameterType::INTEGER]
+                )
+            );
+        }
+    }
+
+    /**
      * As a PHP integer, the value would be 9223372036854775807 and find the row.
      */
     public function testANumberTooLongForPhpIsNotCut(): void
