@@ -39,6 +39,21 @@ final class SqlServerSqlTranslatorTest extends TestCase
             'INSERT INTO t (id, [group]) VALUES (?, ?)',
             [1, 2],
         ];
+        yield 'a mask too large for INT' => [
+            'SELECT id FROM t WHERE (language_mask & 4611686018427387905) > 0 AND a = 2147483648',
+            'SELECT id FROM t WHERE (language_mask & CAST(4611686018427387905 AS BIGINT)) > 0 AND a = CAST(2147483648 AS BIGINT)',
+            [],
+        ];
+        yield 'numbers that stay with a bit operator' => [
+            "SELECT id FROM t WHERE m & 2147483647 > 0 AND n < 9223372036854775808 AND d < 3000000000.5 AND c = '4294967296'",
+            "SELECT id FROM t WHERE m & 2147483647 > 0 AND n < 9223372036854775808 AND d < 3000000000.5 AND c = '4294967296'",
+            [],
+        ];
+        yield 'a large number without a bit operator' => [
+            'SELECT id FROM t WHERE a = 4294967296',
+            'SELECT id FROM t WHERE a = 4294967296',
+            [],
+        ];
         yield 'truth values' => ['SELECT id FROM t WHERE a = true', 'SELECT id FROM t WHERE a = 1', []];
         yield 'column names of Exponential' => [
             'UPDATE ezdfsfile SET size = :size WHERE name_hash = :hash',

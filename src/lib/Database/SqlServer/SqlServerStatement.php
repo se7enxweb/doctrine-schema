@@ -132,7 +132,9 @@ final class SqlServerStatement implements Statement
         return match (true) {
             $value === null => 'NULL',
             // two minus signs in a row would start a comment
-            is_int($value) => $value < 0 ? sprintf('(%d)', $value) : (string)$value,
+            is_int($value) && $value < 0 => sprintf('(%d)', $value),
+            // SQL Server would read it as NUMERIC, which its bit operators refuse
+            is_int($value) => $value > 2147483647 ? sprintf('CAST(%d AS BIGINT)', $value) : (string)$value,
             $type === ParameterType::LARGE_OBJECT, $type === ParameterType::BINARY => '0x' . bin2hex($value),
             default => SqlServerLiteral::fromText($value),
         };
