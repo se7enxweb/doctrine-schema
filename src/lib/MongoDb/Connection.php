@@ -15,6 +15,7 @@ use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionConflictException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionsNotSupportedException;
 use Ibexa\DoctrineSchema\MongoDb\Exception\TransactionTooLongException;
 use LogicException;
+use MongoDB\BSON\ObjectId;
 use MongoDB\Driver\BulkWrite;
 use MongoDB\Driver\Command;
 use MongoDB\Driver\CursorInterface;
@@ -195,10 +196,20 @@ final class Connection
 
         $bulk = new BulkWrite();
         foreach ($documents as $document) {
-            $bulk->insert($document);
+            $bulk->insert($document + ['_id' => self::createDocumentId()]);
         }
 
         $this->write($collection, $bulk);
+    }
+
+    /**
+     * The driver makes its ids from the host name, the process id and the time. Two containers with the same host name
+     * and the same process ids can get the same one, and the server refuses the second document. So the part after the
+     * seconds is random here.
+     */
+    private static function createDocumentId(): ObjectId
+    {
+        return new ObjectId(sprintf('%08x', time() & 0xFFFFFFFF) . bin2hex(random_bytes(8)));
     }
 
     /**
