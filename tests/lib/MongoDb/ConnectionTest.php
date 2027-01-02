@@ -41,6 +41,23 @@ final class ConnectionTest extends BaseMongoDbTestCase
         );
     }
 
+    public function testDocumentsGetTheirOwnInternalId(): void
+    {
+        $this->connection->insert('ezsection', ['_id' => 'chosen', 'id' => 4]);
+        $ids = [];
+        foreach ($this->connection->aggregate('ezsection', [['$project' => ['_id' => 0, 'key' => '$_id', 'type' => ['$type' => '$_id']]]]) as $row) {
+            $ids[$row['type']][] = (string)$row['key'];
+        }
+
+        self::assertSame(['chosen'], $ids['string']);
+        self::assertCount(3, array_unique($ids['objectId']));
+        foreach ($ids['objectId'] as $id) {
+            self::assertEqualsWithDelta(time(), hexdec(substr($id, 0, 8)), 60);
+        }
+        // The ids of the driver differ only in the last three bytes within one process
+        self::assertCount(3, array_unique(array_map(static fn (string $id): string => substr($id, 8, 10), $ids['objectId'])));
+    }
+
     public function testFindGivesPlainRowsWithoutTheInternalId(): void
     {
         self::assertSame(
